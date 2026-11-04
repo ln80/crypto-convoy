@@ -34,7 +34,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   PIN_RATE_LIMITED: "The server refused another PIN attempt.",
   DEVICE_NOT_REGISTERED: "This device is not registered for the account.",
   PIN_NOT_SET_UP: "The account has no PIN: unlock with the recovery phrase or a device, then set one.",
-  NOT_GRANTED: "No grant for the required team key version.",
+  NOT_GRANTED: "The member doesn't hold the team key version required.",
   STALE_VERSION: "The write used a version that is no longer current.",
   LAST_OWNER: "The only owner can't leave the team.",
   NOT_AN_OWNER: "Only an owner of the current version can do this.",

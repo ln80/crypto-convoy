@@ -236,7 +236,7 @@ export class TeamSession {
     return openItemKey(record, await this.#teamKey(record.teamKeyVersion));
   }
 
-  /** The key of `version`, opened through the chain from the granted version (§6.2). Throws `NOT_GRANTED` above it. */
+  /** The key of `version`, opened through the chain from the version held (§6.2). Throws `NOT_GRANTED` above it. */
   async #teamKey(version: number): Promise<Uint8Array> {
     this.#requireUsable();
     const own = this.#own;
