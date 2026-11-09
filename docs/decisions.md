@@ -901,3 +901,18 @@ Rejected:
 - Keeping the layout without a floor readable: a root anyone with a key writes, for data v1 doesn't have to read.
 
 Consequence: rollback protection rests on the floor, the vault's anchor and the local anchors, as it already did in every case the server couldn't switch off; a new device starts from the floor, with the window TH-05 accepts. Integrators drop the `team-state` record, its compare-and-set and its revision rule from the store, and reset v1 data. Accepted: a fork the server shows to one device of an account and not to another is no longer detected through the account's own records; that needs key transparency (TH-38).
+
+## D-67: A member can show an inbox's link again
+
+Status: Accepted.
+
+Problem: the link key of an inbox came only from `createInbox` or `replaceInbox`, and the integration had to store the link and never rebuild it from the stored `inbox` record (TH-50). A product needs to show a request's link again, on another device or after the first page closed, and the only place it can store the link is its server, which could then swap the key on its own (TH-21). Storing it locally doesn't reach the member's other devices.
+
+Decision: `inboxLinkKey(inboxId)` returns `encodeLinkKey(publicKey)` of the stored `inbox` record, after the reader checks a member does before opening a submission (§7.6 step 1): the record's checks (§8), the team key of its version, the unwrap of the inbox secret key, whose context binds `publicKey`, and the recomputed public key. Like opening a submission, it needs the team key of the record's version, not the access state `ready` (review 045 C).
+
+Rejected:
+- Showing the link at creation only: the product loses "copy the link again", and members fall back to the server-built link (TH-21), which the server alone controls.
+- Storing the link on the integration's server: the server alone can swap it (TH-21).
+- Signing inbox records with the creator's key: author signatures are deferred (D-09), and the creator was in that version's roster, so it wouldn't stop TH-50's actor either.
+
+Consequence: integrators may rebuild a link with `inboxLinkKey` instead of storing it; the duty to build it once and never rebuild it is retired. The server alone can't make `inboxLinkKey` return a key of its choosing: a changed `publicKey` or a record moved from another inbox doesn't unwrap. Accepted (TH-50, review 045 A): a holder of a team key version, a member removed since included, together with the server, can serve an `inbox` record with a key pair of their own, for an existing inbox or one created after their removal, a replacement inbox included; a link rebuilt from it then gives them what senders submit through it, so replacing an inbox (D-20) doesn't end their access for rebuilt links. Links already sent keep the key they carry. The server's write-once and current-version rules for `inbox` records (§11) are what keep such a record out. A failed `inboxLinkKey` has no fallback: the integration shows the error, never a key from its server (TH-21).

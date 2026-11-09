@@ -752,7 +752,9 @@ A ciphertext that doesn't match its manifest entry, or a part the integration ca
 2. Generate an X25519 key pair. Create the `inbox` record under the current version (§4.9) and store it in the key store, retrying once at the new current version if it moved, as in §7.1.
 3. Return `encodeLinkKey(publicKey)`. The integration builds the link with `teamId` and `inboxId` in the path and the public key in the fragment.
 
-**Replacing an inbox.** An inbox keeps its key pair for life, so a member removed later can still open submissions sent to it, if they also obtain the ciphertexts (TH-30, D-20). Replacing an inbox creates a new key pair under the current team key version, with a new link; the old link stops being usable for new submissions once the integration retires it. When to replace is the integration's decision.
+**Showing an inbox's link again** (D-67). Fetch the `inbox` record and check it as in §7.6 step 1: the record (§8), the unwrap of the inbox secret key with `teamKey_n` (`NOT_GRANTED` for a version this session doesn't hold), and the recomputed public key; wipe the secret key, on a failure too. Return `encodeLinkKey(publicKey)`. A record the server changed doesn't unwrap; one that a holder of version n built with the server opens like the real one, even for an inbox created after that holder's removal (TH-50).
+
+**Replacing an inbox.** An inbox keeps its key pair for life, so a member removed later can still open submissions sent to it, if they also obtain the ciphertexts (TH-30, D-20). Replacing an inbox creates a new key pair under the current team key version, with a new link; the old link stops being usable for new submissions once the integration retires it. When to replace is the integration's decision. A link shown again with `inboxLinkKey` is still exposed to a removed member together with the server (TH-50).
 
 ### 7.5 Submitting to an inbox (sender)
 
@@ -930,6 +932,7 @@ opened.part(index, source)                → plaintext     // source: bytes, ch
 opened.partStream(index, source)          → authenticated chunks
 team.shareLinkKey(itemId)                 → string
 team.createInbox(inboxId)                 → { linkKey }   // retried once if the version moved (§7.4)
+team.inboxLinkKey(inboxId)                → string        // the stored record's, checked (§7.4, D-67)
 team.replaceInbox(inboxId, newInboxId)    → { linkKey }
 team.openSubmission(inboxId, submissionId, submission) → opened: createdAt, parts' meta and sizes
 

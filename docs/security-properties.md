@@ -106,14 +106,14 @@ Related threats: TH-14.
 
 Property: a submission can be opened only with the inbox private key, which only holders of the inbox's team key version can reach. A sender can't open other submissions. A sender who got the inbox link outside the server seals to exactly the public key in the link.
 
-Limit: holders of that version include members removed after the inbox was created. They can open later submissions to it if they obtain the ciphertexts (TH-30, D-20).
+Limit: holders of that version include members removed after the inbox was created. They can open later submissions to it if they obtain the ciphertexts (TH-30, D-20). A link a member shows again with `inboxLinkKey` carries the stored record's public key: the server alone can't change it, but a holder of a team key version, a member removed since included, together with the server, can serve a record with their own key pair, for an inbox created after their removal or replaced too, and then reads what is sent through that link (TH-50, D-67).
 
 Assumptions: AS-01. For the last sentence: the link reaches the sender outside the server (TH-21).
 
 Verification:
-- `test/security/inbox.test.ts`: open a submission with a sender's material and with another team's keys; have the store offer a different inbox key and check the sender still seals to the raw public key from the link.
+- `test/security/inbox.test.ts`: open a submission with a sender's material and with another team's keys; have the store offer a different inbox key and check the sender still seals to the raw public key from the link; `inboxLinkKey` returns the created link key, and refuses a record whose public key the server changed or that it moved from another inbox. Limit: a record a removed member builds at a version they held, served by the server, gives a link to their key.
 
-Related threats: TH-21, TH-22.
+Related threats: TH-21, TH-22, TH-50.
 
 ## Integrity and authenticity
 

@@ -97,7 +97,7 @@ Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membe
 | TH-38 | Split view: two records for one version | A6 with A2 | Accepted (needs key transparency) |
 | TH-39 | A team's keys reach the wrong context | A9, A3, A2 | Mitigated: SP-02 (sealed transfer); which context receives, and a channel the server can't write, are the integration's |
 | TH-49 | A forged transfer opens a forged team | A2, A9 | Accepted: the integration's channel between contexts (SP-02 Limit, D-29) |
-| TH-50 | A key holder and the server rewrite or add items or inboxes | A4 or A5 with A2 | Accepted: the server's write-once rule (SP-03 Limit, D-09 deferred) |
+| TH-50 | A key holder and the server rewrite or add items or inboxes | A4, A5 or A6 with A2 | Accepted: the server's write-once rule (SP-03 Limit, SP-14 Limit, D-09 deferred) |
 | TH-51 | A server front end forges PIN evaluations | A2 then A1 | Mitigated: SP-08 (D-53) |
 | TH-40 | The server confirms a stored file from its reference | A2, A1 | Mitigated: SP-21; plain hashes sent by the integration stay its responsibility |
 | TH-41 | A leaked recovery phrase replaces a member's keys | A8 | Partly mitigated: owners excluded from auto-approval (SP-23), changes reported (SP-15); race accepted |
@@ -524,13 +524,13 @@ Disposition: accepted in v1. Author signatures are deferred (D-09, SP-13): any m
 
 ### TH-50: A key holder and the server rewrite or add items or inboxes
 
-Actor: a member, or a member removed since, who held a team key version (A5, A4), together with the server (A2) or a server authorization bug.
+Actor: a member, a member removed since, or a thief of an owner key, who held a team key version (A5, A4, A6), together with the server (A2) or a server authorization bug.
 
 Attack: builds an `item` record at a version they held, for an existing item id or a new one, with any `createdBy` and new parts, and has the server serve it in place of the real record or as a new item. The same works for an `inbox` record, with a key pair of their own.
 
-Impact: every member opens the replaced or added item as genuine, after the attacker's removal too: forged content, attributed to anyone. A replaced inbox doesn't affect its existing links, whose senders seal to the key in the link; a link built from the stored record would give the attacker the submissions.
+Impact: every member opens the replaced or added item as genuine, after the attacker's removal too: forged content, attributed to anyone. A replaced inbox doesn't affect the links already sent, whose senders seal to the key in the link; a link a member shows again from the stored record (`inboxLinkKey`, D-67) gives the attacker what is submitted through it, for an inbox created after a removed member's removal too.
 
-Disposition: accepted in v1. Readers open an item at any version their chain holds, so only the server's write-once and current-version rules (§11) keep such a record out (SP-03 Limit). Author signatures (D-09) wouldn't stop it, since the author was in that version's roster; it needs an order the server can't fake, such as key transparency or an owner-signed item index.
+Disposition: accepted in v1. Readers open an item or inbox at any version their chain holds, so only the server's write-once and current-version rules (§11) keep such a record out (SP-03 Limit, SP-14 Limit, D-67). Author signatures (D-09) wouldn't stop it, since the author was in that version's roster; it needs an order the server can't fake, such as key transparency or an owner-signed item index.
 
 ### TH-16: Member reads everything in the team
 
@@ -570,7 +570,7 @@ Attack: an inbox's private key is wrapped by the team key version current when t
 
 Impact: confidentiality of submissions sent after the removal, to inboxes created before it. The integration's access control is the only barrier; a database leak alone is enough to break it.
 
-Disposition: accepted in v1 (D-20): rotating the team key doesn't help, only a new key pair, which means a new link. The library offers "replace inbox", and integrations bound the exposure with inbox lifetimes and a replacement after a member leaves. Signed rotating inbox keys can close it later without changing links (D-20).
+Disposition: accepted in v1 (D-20): rotating the team key doesn't help, only a new key pair, which means a new link. The library offers "replace inbox", and integrations bound the exposure with inbox lifetimes and a replacement after a member leaves; a link shown again with `inboxLinkKey` stays exposed to a removed member together with the server (TH-50). Signed rotating inbox keys can close it later without changing links (D-20).
 
 ### TH-35: A timestamp shown as proof of when something was sent
 
@@ -594,7 +594,7 @@ Attack: an outside sender has no team keys to check anything against. If the sen
 
 Impact: the server reads the submission.
 
-Disposition: the inbox link carries the inbox public key itself, in the URL fragment, which browsers don't send to the server. When the link reaches the sender outside the server (the team sends it from its own email, chat or website), the sender seals to the right key: mitigated by SP-14. When the server delivers the link (for example a notification email sent by the product's own server), the server can change the key in the link: accepted, because an anonymous sender can't authenticate anything the server alone provides.
+Disposition: the inbox link carries the inbox public key itself, in the URL fragment, which browsers don't send to the server. When the link reaches the sender outside the server (the team sends it from its own email, chat or website), the sender seals to the right key: mitigated by SP-14. A member who shows the link again takes the key from `inboxLinkKey`, which the server alone can't change (D-67). When the server delivers the link (for example a notification email sent by the product's own server), the server can change the key in the link: accepted, because an anonymous sender can't authenticate anything the server alone provides.
 
 ### TH-22: Inbox sender reads other submissions
 

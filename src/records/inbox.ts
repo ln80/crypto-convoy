@@ -77,8 +77,11 @@ export function parseInbox(json: unknown, expected: InboxContext): Inbox {
 export function openInboxKey(record: Inbox, teamKey: Uint8Array): KeyPair {
   const { suite } = record;
   const secretKey = unwrap(suite, teamKey, "inbox-key", adFields(record), record.wrappedSecretKey);
-  if (secretKey.length !== KEY) throw decryptionFailed();
-  if (!suite.equal(suite.encryptionPublicKey(secretKey), record.publicKey)) throw trustFailure("key_mismatch");
+  if (secretKey.length !== KEY || !suite.equal(suite.encryptionPublicKey(secretKey), record.publicKey)) {
+    const wrongSize = secretKey.length !== KEY;
+    suite.wipe(secretKey); // no key leaves on a failure (review 045 B)
+    throw wrongSize ? decryptionFailed() : trustFailure("key_mismatch");
+  }
   return { publicKey: record.publicKey, secretKey };
 }
 

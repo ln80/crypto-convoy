@@ -365,6 +365,16 @@
       "decision": "D-66",
       "use": "a bundle without a floor doesn't open and is absent (§4.3, D-58)",
       "allow": {}
+    },
+    {
+      "pattern": "never rebuild",
+      "decision": "D-67",
+      "use": "show an inbox's link again with `inboxLinkKey`, which checks the stored record",
+      "allow": {
+        "decisions.md": [
+          "D-67"
+        ]
+      }
     }
   ]
 }

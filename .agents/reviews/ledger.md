@@ -6,7 +6,7 @@ Every review finding and every accepted residual, kept by the [protocol-review](
 
 Freeze candidate when two reviews in a row, in different modes, at least one `adversarial` with a fresh-context reviewer, find nothing the [action rule](../guides/direction.md#the-action-rule) says to fix beyond availability, and no such finding is open. Availability-only fixes are still done, before the first release, but don't count. (Until review 013 the rule was "nothing medium or above"; from 013, findings accepted and documented, or text corrected, no longer counted; from review 037, availability-only fixes no longer count either.)
 
-**Now:** 2 of 2: freeze candidate, covering D-66 (reviews 040 `change`, 041 `adversarial`). Formal models done (plan 027), every lemma as expected and every mutation caught, no attack beyond the accepted ones (`npm run check:formal`, `formal/README.md`). Review 042 (`change`, the models) found no protocol fix; its model and text edits (042-A to E) are done. Review 043 (`residuals`, the first) found TH-04's revisit condition met in doconvoy: closed with an anchor code the owner and joiner compare (integration guide), no protocol change; edits B to F done. Review 044 (`complexity`): every count level or down since review 039; no protocol fix; text edits 044-A to C done. Open findings: none. Next: doconvoy's anchor-code screen, then the external audit, before the vectors freeze (§13); not yet funded. Its brief, kept up to date by every review, is [audit-brief.md](audit-brief.md).
+**Now:** 2 of 2: freeze candidate, covering D-66 (reviews 040 `change`, 041 `adversarial`). Formal models done (plan 027), every lemma as expected and every mutation caught, no attack beyond the accepted ones (`npm run check:formal`, `formal/README.md`). Review 042 (`change`, the models) found no protocol fix; its model and text edits (042-A to E) are done. Review 043 (`residuals`, the first) found TH-04's revisit condition met in doconvoy: closed with an anchor code the owner and joiner compare (integration guide), no protocol change; edits B to F done. Review 044 (`complexity`): every count level or down since review 039; no protocol fix; text edits 044-A to C done. Review 045 (`design`, D-67 `inboxLinkKey`, plan 028): no fix the action rule requires; 045-A accepted, B to E done; review 046 (`change`, plan 028) found nothing new. The freeze count stays 2 of 2: neither review found a fix the action rule requires. Open findings: none. Next: doconvoy's anchor-code screen, then the external audit, before the vectors freeze (§13); not yet funded. Its brief, kept up to date by every review, is [audit-brief.md](audit-brief.md).
 
 ## Findings
 
@@ -210,6 +210,11 @@ Freeze candidate when two reviews in a row, in different modes, at least one `ad
 | 044-A | Stale text | Low | Fixed | §5.11 step 2: a planted bundle with no floor no longer opens (D-66); cite §5.9 (edit after review 044) |
 | 044-B | Stale text | Low | Fixed | Integration Duties: the anchor code as the alternative for invites the server sends (043 A) (edit after review 044) |
 | 044-C | Simplification | — | Fixed | D-52 status and `using.md`: cite the current floor rule (D-54, §5.8) (edit after review 044) |
+| 045-A | Combined attack | Medium | Accepted | D-67 Consequence, SP-14 Limit, TH-50, §7.4: a removed member with the server undoes a replacement for rebuilt inbox links (plan 028) |
+| 045-B | Hardening | Low | Fixed | `openInboxKey` wipes the secret key on failure (plan 028) |
+| 045-C | Simplification | — | Fixed | `inboxLinkKey` has no `ready` precondition (plan 028) |
+| 045-D | Wrong claim | Low | Fixed | TH-50 actors name A6 (plan 028) |
+| 045-E | Missing duty | Low | Fixed | Integration guide: a failed `inboxLinkKey` shows the error, no fallback to the server (plan 028) |
 
 ## Residuals
 
@@ -263,5 +268,7 @@ Accepted or partly mitigated risks, from the threat model's dispositions and the
 | TH-20 | A7 or A9 once, then A2 | A planted wrap survives `secureAccount` and the owner's-anchor repair (re-wrapped, then archived); a new device served it, with the repaired wrap withheld, opens the forged team `ready` (review 037 E) | Dropping a failed team's wraps at rotation is a new failure needing a human, for a combined attack; server-controlled history | Owner fingerprints (D-11) or key transparency |
 | TH-20 | A9 in the vault, with A2 | A script that plants a floor and deletes the vault's anchor makes the vault read as one that never verified the team: `secureAccount` carries the planted floor (review 041 A) | Same outcome as 037-D by another route; telling a deleted anchor from none needs state the same script could delete; server-controlled history | Owner fingerprints (D-11) or key transparency |
 | SP-07, TH-46 | A11, harmful with A2 | A replayed older wrap revision lowers the floor for new devices until the vault's next open (review 041 D) | The server could serve that older wrap itself (SP-07) | Key transparency |
+
+| TH-50 | A4, A5 or A6 with A2 | A link shown again with `inboxLinkKey` seals to a key pair of the attacker's, for an inbox created or replaced after a removal too (review 045 A) | Two actors, the pair TH-50 accepts for items; a current-version rule would stop older links being shown again after every rotation | Key transparency or an owner-signed index (TH-50); a product that needs replacement to end access for shown links |
 
 Out of scope or by design, not revisited: TH-16, TH-26, TH-27, TH-28, TH-31, TH-35.

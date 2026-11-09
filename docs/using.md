@@ -152,7 +152,7 @@ Your `RecordStore` signals a refused write with `StoreConflictError`, and your `
 
 ### Share and inbox links
 
-Put `shareLinkKey()` and `createInbox().linkKey` values in the URL **fragment**. On the page that opens them, call `takeLinkKey()` first: it reads the fragment and removes it from the address bar and history. Follow the share-link checklist in [scope.md](scope.md#what-the-integration-does).
+Put `shareLinkKey()` and `createInbox().linkKey` values in the URL **fragment**. To show an inbox's link again later, call `inboxLinkKey(inboxId)`: it checks the stored record, so your server can't choose the key (D-67). On the page that opens them, call `takeLinkKey()` first: it reads the fragment and removes it from the address bar and history. Follow the share-link checklist in [scope.md](scope.md#what-the-integration-does).
 
 ### Integrating a server
 

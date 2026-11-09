@@ -1,9 +1,11 @@
 /**
  * SP-14: Only the team can open inbox submissions.
- * Threats: TH-21, TH-22, TH-30.
+ * Threats: TH-21, TH-22, TH-30, TH-50.
  */
 import { describe, expect, it } from "vitest";
 import { encodeLinkKey } from "../../src/encoding/link.js";
+import { createInbox, inboxToJson } from "../../src/records/inbox.js";
+import { sessionInternals } from "../../src/team/session.js";
 import { openEnvelope, parseSubmission } from "../../src/records/submission.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
@@ -101,5 +103,66 @@ describe("SP-14: only the team opens inbox submissions", () => {
     await expect(bobSession.openSubmission("inbox-2", "sub-2", content.record("sub-2"))).rejects.toEqual(
       expect.objectContaining({ code: "NOT_GRANTED" }),
     );
+  });
+});
+
+describe("SP-14: showing an inbox's link again (D-67)", () => {
+  const inboxKey = { type: "inbox" as const, teamId: "team-1", inboxId: "inbox-1" };
+
+  it("gives the link key the inbox was created with, from any member's session", async () => {
+    const { aliceTeam, members } = await team("bob");
+    const content = new ContentStore();
+    const { linkKey } = await aliceTeam.createInbox("inbox-1");
+    const bobTeam = await members.bob!.vault.openTeam("team-1");
+    const again = await bobTeam.inboxLinkKey("inbox-1");
+    expect(again).toBe(linkKey);
+    await send(again, content, "sub-1", ["sent through the shown link"]);
+    const opened = await aliceTeam.openSubmission("inbox-1", "sub-1", content.record("sub-1"));
+    expect(read(await opened.part(0, content.get("sub-1", 0)))).toBe("sent through the shown link");
+  });
+
+  it("refuses a record whose public key the server changed: no key is returned", async () => {
+    const { aliceTeam, members } = await team();
+    await aliceTeam.createInbox("inbox-1");
+    const stored = (await members.alice!.store.get(inboxKey)) as Record<string, unknown>;
+    const serverKey = cc1.generateEncryptionKeyPair().publicKey;
+    members.alice!.store.replace(inboxKey, { ...stored, publicKey: Buffer.from(serverKey).toString("base64url") });
+    await expect((await members.alice!.vault.openTeam("team-1")).inboxLinkKey("inbox-1")).rejects.toEqual(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+  });
+
+  it("refuses another inbox's record served under this id", async () => {
+    const { aliceTeam, members } = await team();
+    await aliceTeam.createInbox("inbox-1");
+    await aliceTeam.createInbox("inbox-2");
+    const other = await members.alice!.store.get({ ...inboxKey, inboxId: "inbox-2" });
+    members.alice!.store.replace(inboxKey, other);
+    await expect((await members.alice!.vault.openTeam("team-1")).inboxLinkKey("inbox-1")).rejects.toEqual(
+      expect.objectContaining({ code: "TRUST_FAILURE", reason: "context_mismatch" }),
+    );
+  });
+
+  it("refuses an inbox that doesn't exist, and one at a version the session doesn't hold", async () => {
+    const { aliceTeam, members } = await team("bob");
+    await expect(aliceTeam.inboxLinkKey("missing")).rejects.toEqual(expect.objectContaining({ code: "STORE_ERROR" }));
+    const { linkKey } = await aliceTeam.createInbox("inbox-1");
+    await aliceTeam.owner().remove(["bob"]);
+    await aliceTeam.createInbox("inbox-2");
+    const bob = await members.bob!.vault.openTeam("team-1");
+    // Limit (TH-30): an inbox at a version bob held stays his to read, so its link too.
+    expect(await bob.inboxLinkKey("inbox-1")).toBe(linkKey);
+    await expect(bob.inboxLinkKey("inbox-2")).rejects.toEqual(expect.objectContaining({ code: "NOT_GRANTED" }));
+  });
+
+  it("Limit (TH-50): a removed member's record at a version he held, served by the server, gives a link to his key, for an inbox made after his removal too", async () => {
+    const { members, aliceTeam } = await team("bob", "carol");
+    const held = await sessionInternals(await members.bob!.vault.openTeam("team-1")).teamKey(2);
+    await aliceTeam.owner().remove(["bob"]);
+    // Replacing an inbox ends a removed member's access (D-20), but not for a link rebuilt from a
+    // record he forged: only the server's write-once and current-version rules keep it out (§11).
+    await aliceTeam.createInbox("inbox-1");
+    const forged = createInbox(cc1, { teamId: "team-1", inboxId: "inbox-1", teamKeyVersion: 2, createdBy: "alice", createdAt: 1 }, held);
+    members.carol!.store.replace(inboxKey, inboxToJson(forged));
+    const carol = await members.carol!.vault.openTeam("team-1");
+    expect(await carol.inboxLinkKey("inbox-1")).toBe(encodeLinkKey(forged.publicKey));
   });
 });

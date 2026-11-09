@@ -26,7 +26,7 @@ describe("public API", () => {
       ...Object.getOwnPropertyNames(Object.getPrototypeOf(o)),
     ];
     // Names matching that return only link strings, sealed transfers or reports, or act on member keys.
-    const allowed = ["shareLinkKey", "rekey", "accountId", "exportTeamKeys", "secureAccount"];
+    const allowed = ["shareLinkKey", "inboxLinkKey", "rekey", "accountId", "exportTeamKeys", "secureAccount"];
     const exposed = (o: object) => publicNames(o).filter((n) => forbidden.test(n) && !allowed.includes(n));
     expect(exposed(aliceTeam)).toEqual([]);
     expect(exposed(members.alice!.vault)).toEqual([]);

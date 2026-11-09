@@ -27,7 +27,7 @@ Ranked by what a flaw would cost and how little it was checked. Each names the r
 
 ### 3. The content layer (§7)
 
-`src/content/` and `src/blocks/stream.ts`: chunked streams, drafts, items and parts, inboxes and submissions, link shares and `link-client.ts`. Unchanged since review 015; `stream.ts` and the drafts were never read line by line (reviews 006, 009, 011, 013, 015, 019, 022, 037); no formal model covers it (out of plan 027's scope). Truncation, chunk reordering, a final-chunk flag, a part moved between items, and partial plaintext on failure (rule 5) are the questions.
+`src/content/` and `src/blocks/stream.ts`: chunked streams, drafts, items and parts, inboxes and submissions, link shares and `link-client.ts`. Unchanged since review 015; `stream.ts` and the drafts were never read line by line (reviews 006, 009, 011, 013, 015, 019, 022, 037); no formal model covers it (out of plan 027's scope). Truncation, chunk reordering, a final-chunk flag, a part moved between items, and partial plaintext on failure (rule 5) are the questions. Since review 045: `inboxLinkKey` (D-67) reads a stored `inbox` record to show its link again; review 045 checked what the server alone can do with it, not the content layer around it.
 
 ### 4. Roots and rollback (D-50, D-52, D-54, D-66)
 

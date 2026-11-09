@@ -5,6 +5,7 @@ import { ConvoyError, isConvoyError } from "../errors.js";
 import { callPort } from "../ports.js";
 import { openPreviousKey, type TeamKeyVersion } from "../records/team-key-version.js";
 import { fetchInbox, openSubmissionRecord, storeInbox } from "../content/inbox.js";
+import { openInboxKey } from "../records/inbox.js";
 import { newItemDraft, openedItem, type ItemDraft } from "../content/items.js";
 import type { OpenedItem, OpenedSubmission } from "../content/opened.js";
 import { encodeLinkKey } from "../encoding/link.js";
@@ -209,8 +210,24 @@ export class TeamSession {
   }
 
   /**
+   * The link key of an inbox created before, to show its link again (§7.4, D-67): the stored
+   * `inbox` record's public key, after the checks a member runs before opening a submission
+   * (§7.6 step 1). The server alone can't choose it; a holder of a team key version with the
+   * server can, even for an inbox made after their removal (TH-50). Throws `NOT_GRANTED` (a
+   * version this session doesn't hold), `STORE_ERROR` (no record), `DECRYPTION_FAILED`,
+   * `TRUST_FAILURE` (`context_mismatch`, `key_mismatch`).
+   */
+  async inboxLinkKey(inboxId: string): Promise<string> {
+    const inbox = await fetchInbox(this.#ports.store, this.teamId, inboxId);
+    const opened = openInboxKey(inbox, await this.#teamKey(inbox.teamKeyVersion));
+    this.#ports.suite.wipe(opened.secretKey);
+    return encodeLinkKey(inbox.publicKey);
+  }
+
+  /**
    * A new key pair under the current version, with a new link (§7.4, D-20). Ends a removed
-   * member's access to new submissions once the integration retires `inboxId`'s link.
+   * member's access to new submissions once the integration retires `inboxId`'s link; a link
+   * rebuilt with `inboxLinkKey` stays exposed to them together with the server (TH-50).
    */
   async replaceInbox(inboxId: string, newInboxId: string): Promise<{ linkKey: string }> {
     await fetchInbox(this.#ports.store, this.teamId, inboxId);

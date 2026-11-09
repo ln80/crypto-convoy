@@ -31,7 +31,7 @@ What an integration must do for the library's guarantees to hold, in one list; t
 | End the account's other sign-in sessions before `secureAccount`, pass it `teamIds` (the teams your product says the user is in), retry the teams it reports failed before your next `reconcile` as an owner, and reset the account's other devices afterwards | D-43, D-60, TH-47, SP-19 |
 | Keep a support restore process, authenticated by means other than the session or a credential it would bring back | D-42, TH-45, TH-48 |
 | Store the vault's own anchor per team in its `DeviceKeyStore` half; make unreadable local values errors, never empty | D-54, §3.7 |
-| Build an inbox link once, from the `linkKey` returned; never rebuild it from the stored record | TH-50 |
+| Show an inbox link again with `inboxLinkKey`, never from a key your server returns or stores | TH-21, TH-50 |
 | Send your server `partRef` values, never plain hashes of content | D-28, TH-40 |
 | When your product removes a member, archive its private records for the team; never remove the last owner in the newest version | §6.9, TH-18 |
 
@@ -121,7 +121,7 @@ The library produces content and takes it back; the integration stores and serve
 
 - **Creating an item:** start a draft, add each part (buffered or as chunks) and store each ciphertext with your own upload pipeline, then seal the draft with the item's id: that stores the `item` record in the key store. Your server can assign the id after the first part is encrypted (D-26).
 - **Submissions:** the same draft flow on the sender's side; sealing returns the `submission` record, which you store with its parts.
-- **Inbox links:** build an inbox's link once, from the `linkKey` that `createInbox` or `replaceInbox` returns, and store the link. Never rebuild it from the stored `inbox` record: a former member with the server can replace that record with a key pair of their own (TH-50).
+- **Inbox links:** build an inbox's link from the `linkKey` that `createInbox` or `replaceInbox` returns, and later from `inboxLinkKey(inboxId)`, which checks the stored `inbox` record first (D-67). Never take the key from your server's own copy or response: it would choose the key (TH-21). If `inboxLinkKey` fails, show the error: never fall back to a key or link from your server. A former member with your server can still serve a record with a key pair of their own (TH-50): keep the write-once and current-version rules for `inbox` records.
 - **Reading:** open the record, then give each part's ciphertext when it is needed, buffered or streamed.
 - **Recommended rules for your content storage:** write-once parts and submissions; an item isn't shown until its `item` record exists; parts of drafts never sealed are deleted after a while (they open with no key).
 - **File checks and deduplication** (type, size, content sniffing) run on the plaintext before encryption, in your code. To send your server a reference for a part, use `partRef`, never a plain hash of the content (D-28, TH-40).
