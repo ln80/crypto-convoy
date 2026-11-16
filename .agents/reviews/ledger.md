@@ -6,7 +6,7 @@ Every review finding and every accepted residual, kept by the [protocol-review](
 
 Freeze candidate when two reviews in a row, in different modes, at least one `adversarial` with a fresh-context reviewer, find nothing the [action rule](../guides/direction.md#the-action-rule) says to fix beyond availability, and no such finding is open. Availability-only fixes are still done, before the first release, but don't count. (Until review 013 the rule was "nothing medium or above"; from 013, findings accepted and documented, or text corrected, no longer counted; from review 037, availability-only fixes no longer count either.)
 
-**Now:** 2 of 2: freeze candidate, covering D-66 (reviews 040 `change`, 041 `adversarial`). Formal models done (plan 027), every lemma as expected and every mutation caught, no attack beyond the accepted ones (`npm run check:formal`, `formal/README.md`). Review 042 (`change`, the models) found no protocol fix; its model and text edits (042-A to E) are done. Review 043 (`residuals`, the first) found TH-04's revisit condition met in doconvoy: closed with an anchor code the owner and joiner compare (integration guide), no protocol change; edits B to F done. Review 044 (`complexity`): every count level or down since review 039; no protocol fix; text edits 044-A to C done. Review 045 (`design`, D-67 `inboxLinkKey`, plan 028): no fix the action rule requires; 045-A accepted, B to E done; review 046 (`change`, plan 028) found nothing new. The freeze count stays 2 of 2: neither review found a fix the action rule requires. Open findings: none. Next: doconvoy's anchor-code screen, then the external audit, before the vectors freeze (§13); not yet funded. Its brief, kept up to date by every review, is [audit-brief.md](audit-brief.md).
+**Now:** 2 of 2: freeze candidate, covering D-66 (reviews 040 `change`, 041 `adversarial`). Formal models done (plan 027), every lemma as expected and every mutation caught, no attack beyond the accepted ones (`npm run check:formal`, `formal/README.md`). Review 042 (`change`, the models) found no protocol fix; its model and text edits (042-A to E) are done. Review 043 (`residuals`, the first) found TH-04's revisit condition met in doconvoy: closed with an anchor code the owner and joiner compare (integration guide), no protocol change; edits B to F done. Review 044 (`complexity`): every count level or down since review 039; no protocol fix; text edits 044-A to C done. Review 045 (`design`, D-67 `inboxLinkKey`, plan 028): no fix the action rule requires; 045-A accepted, B to E done; review 046 (`change`, plan 028) found nothing new. The freeze count stays 2 of 2: neither review found a fix the action rule requires. Review 047 (`design`, owner-delivered invite links and a join proof): 047-B is a one-actor residual (the server substitutes a joiner's keys), adopted as D-68 (plan 029), so the count is back to 0 of 2; review 048 (`change`, plan 029) found one low finding, accepted (048-A). Open findings: 047-A (doconvoy's redirect and joins without an invite). Next: doconvoy's anchor-code screen, then the external audit, before the vectors freeze (§13); not yet funded. Its brief, kept up to date by every review, is [audit-brief.md](audit-brief.md).
 
 ## Findings
 
@@ -215,6 +215,14 @@ Freeze candidate when two reviews in a row, in different modes, at least one `ad
 | 045-C | Simplification | — | Fixed | `inboxLinkKey` has no `ready` precondition (plan 028) |
 | 045-D | Wrong claim | Low | Fixed | TH-50 actors name A6 (plan 028) |
 | 045-E | Missing duty | Low | Fixed | Integration guide: a failed `inboxLinkKey` shows the error, no fallback to the server (plan 028) |
+| 047-A | Forgeable input (integration) | Medium | Open | doconvoy: the `/_auth/establish` redirect can rewrite the anchor's fragment, and a join without a held anchor is silent (doconvoy to fix); library text done: integration guide, §3.5, `scope.md` (plan 029) |
+| 047-B | Residual (TH-04, owner side) | Medium | Fixed | D-68, SP-24 (plan 029): a join proven by an owner's invite; the server's keys read unproven |
+| 047-C | Residual premise changed | Low | Fixed | D-32 superseded by D-68 (plan 029) |
+| 047-D | Hardening | Medium | Fixed | Record-free invite proof adopted by the user (2026-11-16): D-68, SP-24, §3.5, §4.2, §6.4, §6.9 (plan 029) |
+| 047-E | Overclaim | Medium | Fixed | Integration guide, TH-04, `scope.md`: the anchor code covers the team, not the keys (plan 029) |
+| 047-F | Spec → code | Low | Fixed | §3.5 and `takeLinkKey`'s doc comment: keys only (plan 029) |
+| 048-A | Forgeable input (detection) | Low | Accepted | §6.9: `invite-shared` counts a record that copies an invite key without a proof: a hint, not proof of reuse |
+| 047-G | Stale text | Low | Fixed | §6.4 key-holder check and re-join pointer, D-59 Consequence, `scope.md`, §12 typo (plan 029) |
 
 ## Residuals
 
@@ -222,7 +230,8 @@ Accepted or partly mitigated risks, from the threat model's dispositions and the
 
 | Threat | Actor | Residual | Why accepted | Revisit |
 | --- | --- | --- | --- | --- |
-| TH-04 | A2 | The join without an invite anchor, or with a link the server delivered, trusts the chain served | Fingerprints deferred (D-11) | D-11 or D-32 returns. A product delivers invites through its server: met in one integration (review 043 A); there the anchor code (integration guide) closes the join |
+| TH-04 | A2 | An unproven join (no invite, or a link the server delivered or redirected) trusts the chain served, and the owner trusts the keys shown; the anchor code covers the chain only | Fingerprints deferred (D-11); a proven join (D-68) closes both sides | D-11. A product delivers invites through its server (043 A; doconvoy moved to owner-shared links, 047) |
+| TH-43 | A2, A11, A1 | Whoever obtains an invite link makes a proven join; `invite-shared` is a hint a server can hide or trigger (048 A) | The link is the capability, approval stays human (D-68) | A product that needs joins admitted without an owner |
 | TH-05 | A2 | A device can't see newer state the server withholds, between its floor and that state | A server controlling delivery can always delay news | Key transparency (TH-38) |
 | TH-09 | A2 | The OPRF key holder can brute-force a PIN | The server holds its OPRF key by design (AS-05) | A threshold OPRF |
 | TH-11 | A8 | A PIN or phrase thief with a session can take over until support restores | Credentials are the account's proof | Restore authentication changes (TH-48) |

@@ -22,11 +22,11 @@ What an integration must do for the library's guarantees to hold, in one list; t
 | Ship the OPRF public keys in client code, never from an API response; replace a key in two releases; start POPRF key ids above old ones | AS-02, D-53, TH-51 |
 | Keep the vault and the credential prompts in the most isolated context you have | TH-20 |
 | In a split layout, carry transfer requests and transfers on a channel your server can't write, and decide which context may receive which team | D-29, TH-39, TH-49 |
-| Deliver invite anchors, and owners' repair anchors, outside your server, or have the owner and the joiner compare the invite's anchor code before approving; re-join an existing member only with an owner's anchor | TH-04, D-54, D-59 |
+| Build invite links on the owner's client and deliver them, and owners' repair anchors, outside your server, redirects included; approve an unproven join only after the anchor code; re-join an existing member with `rekey` and an owner's anchor | TH-04, TH-43, D-54, D-59, D-68 |
 | Let members send share and inbox links themselves: a link your server sends gives it the key the link carries | SP-01 Limit, TH-21, TH-23 |
 | Run `reconcile` at every owner session with the accounts your product considers members | D-31, TH-14 |
 | Show `ownerChanges` and `memberChanges` in every context that opens a team, background ones included; keep a persistent anchor store per context to get reports from its second open on | D-44, D-57, TH-17 |
-| Approve joins and unproven re-keys only after an out-of-band check; pass the overview's handles unchanged | AS-06, D-55 |
+| Approve unproven joins and unproven re-keys only after an out-of-band check; pass the overview's handles unchanged | AS-06, D-55, D-68 |
 | Ask for a current credential before a PIN change or a phrase replacement | D-41 |
 | End the account's other sign-in sessions before `secureAccount`, pass it `teamIds` (the teams your product says the user is in), retry the teams it reports failed before your next `reconcile` as an owner, and reset the account's other devices afterwards | D-43, D-60, TH-47, SP-19 |
 | Keep a support restore process, authenticated by means other than the session or a credential it would bring back | D-42, TH-45, TH-48 |
@@ -104,7 +104,7 @@ What the expensive writes cost, to set product limits against (teams per account
 | Team key version record (§4.5) | about 360 bytes per roster entry: 36 KB for 100 members, 384 KiB at most. One per join, re-key and removal (D-37) |
 | Opening a team | the version records since the lowest of its floor and its local anchor, and every published `member-keys` record of the team; in the vault, a `replace` of one member keys wrap when the chain moved past the floor (D-52) |
 | Exporting a team to another context (§3.8) | the same download as opening it, a possible `replace` of one member keys wrap, and one local write of the vault's anchor (D-54) |
-| Joining a team (§6.4) | the version records from the invite anchor, or from version 1 without one, and every published `member-keys` record of the team (D-50) |
+| Joining a team (§6.4) | the version records from the invite's anchor, or from version 1 without one, and every published `member-keys` record of the team (D-50) |
 
 For DynamoDB, a rotation must fit `TransactWriteItems` (100 items): cap the teams per account well below that.
 
@@ -128,13 +128,19 @@ The library produces content and takes it back; the integration stores and serve
 
 ## Invites and team administration
 
-- **Invite links carry the team's anchor** (`team.inviteAnchor()`), so a joiner can't be shown a forged team, when the link reaches them outside your server (§6.4, TH-04). They hold no secret: approving a joiner is an owner's decision, checked out of band (AS-06).
-- **When your server delivers the link** (an invitation email it sends, for example), the anchor protects the joiner's later devices, not the join: your server could put a forged team's anchor in the link. Close the join with an **anchor code**, compared during the out-of-band check the approval already needs (AS-06):
+- **Invite links carry an invite** (`owner.createInvite()`, D-68): the team's anchor, and a one-time key that signs the joiner's keys. Build the link on the owner's client, from a base address in your own code, and let the owner share it on a channel of their own (copy, share sheet, QR code, their own mail). The joiner's client passes it to `vault.joinTeam(teamId, { invite })` (§6.4).
+  - **When the link never passed through your server:** the joiner can't be shown a forged team (TH-04), and the overview shows the join's proof as `invite`, with the owner who made the link: keys made by whoever holds the link, which your server can't forge (SP-24). The owner approves a proven join without a code comparison. Keys your server swapped in show as unproven.
+  - **"Outside your server" includes every redirect your server answers** on the link's way to `joinTeam`: a `Location` header with a fragment replaces the link's, so a server that can't read the fragment can still write it. Take the fragment on the page where the link lands, and join there or keep it on that origin; never put it in a URL your server redirects. The same holds for repair anchors and inbox links.
+  - **The link lets its holder make a proven join** (TH-43): keep it out of your server, logs and stored outboxes; let only the invited person's signed-in account use the invite page. Approval stays the owner's (D-31), and the overview's `invite-shared` warning names a link that proved more than one account.
+  - A link stops proving once the owner who made it re-keys or stops being an owner: the join is then refused, and the owner makes a new link.
+- **An unproven join** (no invite, a link your server delivered, or a proof your server stripped) trusts what your server shows: the chain the joiner verifies, unless the anchor travelled outside it, and the keys the owner approves. Close the team's side with an **anchor code**, compared during the out-of-band check the approval already needs (AS-06):
   - after the join, the joiner's client and the owner's each show the code of their own `team.inviteAnchor()`: the first 10 bytes of SHA-256 over the anchor string's UTF-8, in base32 (RFC 4648, no padding), 16 characters shown in four groups of four;
   - the joiner reads theirs to the owner by voice, video or another channel the server doesn't carry; equal codes mean both hold the same chain up to the same version. If a rotation happened in between, both refresh and compare again;
   - the owner approves only after equal codes, and the joiner writes nothing to the team before them (show it as unverified until then).
 
   80 bits: forging a team whose newest anchor gives the same code takes the server about 2^80 tries. The same comparison checks any member's view of the team, at any time.
+
+  The code covers the team the joiner sees, not the keys the owner approves: a server can show the joiner the real team and the owner keys of its own under the joiner's account, and the codes still match (TH-04). Only an `invite` proof covers the keys; an unproven join leaves them trusted as shown (D-11).
 - **Every access change is one version record** (D-37): accept records up to 384 KiB, and expect one per join, re-key and removal.
 - **Run `reconcile` at every owner session** with the accounts your product considers members (§6.9). It rotates out removed accounts and approves re-keys proven by the recovery phrase; it never widens access otherwise (SP-22). Show its `needsHuman` list in your admin screens, with `overview()` for the details.
 - **Lost device or leaked credential:** end the account's other sign-in sessions, then offer `secureAccount` (D-36, D-43), with a new phrase when the phrase may have leaked (D-45). Ending them first keeps a session thief from publishing keys over its re-keys, and from keeping the user's keys unapprovable (TH-47). Recommend a new phrase and a different PIN every time, and afterwards, once each team has been opened or re-keyed on the securing device, clear the account's local state on the user's other devices: the retired account key version still opens with the old credentials wherever it is served again (SP-19). A team reported `failed` is retried with `rekey(teamId, { phrase, oldPhrase })`: the current phrase, and the one it replaced, which keeps the re-key proven (D-49, D-56); one whose floor didn't check out also takes an anchor an owner sends out of band (`anchor`, D-54). Carry that anchor the way you carry invite links, outside your server, and only from an owner the user recognises: it replaces every root the account holds for the team, so a relayed, stale or forged one roots the account's devices on the chain it names (TH-04). The vault's `recovery-key-mismatch` warning means someone with the account key rewrote the recovery wrap: offer `secureAccount`.

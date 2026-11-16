@@ -42,22 +42,13 @@
       }
     },
     {
-      "pattern": "\\b[Ii]nvite proofs?\\b|\\bjoin secret\\b|\\bautoApproveInvites\\b",
-      "decision": "D-32 (deferred)",
-      "use": "an invite link carries only the team's anchor",
+      "pattern": "\\bjoin secret\\b|\\bautoApproveInvites\\b",
+      "decision": "D-68",
+      "use": "an invite carries a one-time key pair the owner vouches for; approval stays human",
       "allow": {
         "decisions.md": [
-          "D-32"
-        ],
-        "threat-model.md": [
-          "TH-37",
-          "TH-43"
-        ],
-        "security-properties.md": [
-          "SP-24"
-        ],
-        "protocol.md": [
-          "14"
+          "D-32",
+          "D-68"
         ]
       }
     },
@@ -373,6 +364,17 @@
       "allow": {
         "decisions.md": [
           "D-67"
+        ]
+      }
+    },
+    {
+      "pattern": "carr(?:y|ies) only the team's anchor|[Pp]ut `team\\.inviteAnchor\\(\\)` in the invite link|`team\\.inviteAnchor\\(\\)` in the invite link",
+      "decision": "D-68",
+      "use": "`owner.createInvite()` builds the invite link's value; `inviteAnchor()` serves anchor codes and repairs",
+      "allow": {
+        "decisions.md": [
+          "D-32",
+          "D-68"
         ]
       }
     }

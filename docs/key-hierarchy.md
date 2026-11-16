@@ -33,7 +33,8 @@ ACCOUNT  (one per person)
                                                     ▼
 TEAM MEMBERSHIP  (one bundle per account and team)
   memberKeys = { signing key (Ed25519), encryption key (X25519), anchor floor }
-     │ public halves published; an owner approves them by rotating the team key
+     │ public halves published, a first join's signed by an invite key (D-68);
+     │ an owner approves them by rotating the team key
      ▼
 TEAM  (one per team)
   teamKey v1 ◄── v2 ◄── v3 …     one signed chain: each version lists its owners
@@ -145,6 +146,19 @@ An account has one bundle of member keys per team. Bundles of different teams ar
 | Rotation | With the signing key. |
 | Recovery | Through the `accountKey`. |
 | Destruction | With the signing key. |
+
+### Invite key pair
+
+| Attribute | Value |
+| --- | --- |
+| Purpose | Signs a joiner's first member keys, so owners can tell them from keys the server shows (D-68, SP-24). An owner vouches for its public half with a ticket. |
+| Algorithm | Ed25519, from a 32-byte random seed. |
+| Generation | By an owner's team session, per invite (§6.4). |
+| Storage | Never stored: the seed travels only in the invite link's fragment. The public half and the ticket are in the joiner's `member-keys` record. |
+| Access | Whoever holds the link: the joiner, and anyone it leaks to (TH-43). |
+| Rotation | None: a new invite makes a new pair. A ticket stops verifying when the owner who signed it re-keys or leaves the owner list. |
+| Recovery | None: the owner makes a new link. |
+| Destruction | The joiner's vault wipes the seed and the secret key after signing; the owner's session wipes the secret key after signing the ticket. |
 
 ### Team state key (removed)
 
@@ -354,9 +368,9 @@ Member keys don't change, so teams see nothing. The old `accountKey` only opens 
 
 ### Inviting and joining a team
 
-1. An owner puts the team's anchor (`team.inviteAnchor()`) in the invite link, which the integration delivers.
-2. The joining account's vault verifies the chain the server serves, from the anchor in the link (or from version 1 without one), then generates member keys for the team, stores the bundle wrapped by its `accountKey` with the chain's tip as its floor (D-48, D-50), and publishes its member keys record. (Anything that wraps member keys runs in the vault.) Every device, in the vault's context or a receiving one (§3.8), starts from that floor when it has no newer anchor. When the link reached the joiner outside the server, a forged team is refused; otherwise the join trusts the chain served (TH-04).
-3. An owner checks the request is genuine (AS-06) and approves those keys: a rotation whose roster adds the member (D-37). Several approvals can share one rotation.
+1. An owner's session makes an invite (`owner.createInvite()`, D-68): the current version's anchor, a fresh invite seed, and a ticket, the invite public key signed with the owner's signing key. The integration builds the link on the owner's client and the owner delivers it, outside the server.
+2. The joining account's vault verifies the chain the server serves, from the anchor in the link (or from version 1 without one), checks the ticket against an owner of the chain's tip, then generates member keys for the team, stores the bundle wrapped by its `accountKey` with the chain's tip as its floor (D-48, D-50), and publishes its member keys record, signed by the invite key, which it then wipes. (Anything that wraps member keys runs in the vault.) Every device, in the vault's context or a receiving one (§3.8), starts from that floor when it has no newer anchor. When the link reached the joiner outside the server, a forged team is refused; otherwise the join trusts the chain served (TH-04).
+3. An owner reviews the request and approves those keys: a rotation whose roster adds the member (D-37). Several approvals can share one rotation. Keys proven by an invite came from the link's holder (SP-24); unproven ones need the out-of-band check (AS-06).
 4. The new member opens the current version from its roster entry, and every earlier version by walking the chain (D-07).
 
 Until that rotation, the member is *pending*. `reconcile` never approves a first join: it always needs a human.

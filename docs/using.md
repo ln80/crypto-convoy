@@ -83,7 +83,7 @@ If both run in one context, `vault.openTeam(teamId)`. If the vault runs elsewher
 const receiver = await createTeamKeyReceiver(accountId, teamId);
 // …send receiver.request to the vault over your channel; the vault calls exportTeamKeys(teamId, request)…
 const team = await receiver.openTeam({ store, anchors }, transfer);
-// the invite link's anchor went to joinTeam(teamId, { anchor }): the transfer carries the floor set there, moved forward by the vault (§5.8, D-54)
+// the invite link's invite went to joinTeam(teamId, { invite }): the transfer carries the floor set there, moved forward by the vault (§5.8, D-54)
 ```
 
 The transfer opens only for that receiver, once. Your bridge carries the two strings and decides which page may ask for which team; the library never sees your domain layout (D-29).
@@ -97,7 +97,7 @@ What to render:
 - `vault.warnings()`: `recovery-not-set-up`, `pin-not-set-up`, `rekey-needed` for teams whose keys predate the current phrase, answered with `rekey(teamId, { phrase })`, which takes the typed phrase's key, never the stored one (D-56), and `foreign-member-keys` for teams where keys were published under the account that this vault didn't make, or whose keys fail their checks, which a server withholding the account's published keys causes too (D-43, D-58): treat it as a likely sign of session theft, and answer it with `secureAccount`, not `rekey` (D-54); a team `secureAccount` still reports failed, with a wrap planted with the account key, needs support (TH-20). `pin-upgrade-failed`: the PIN still works under its old key; with `action: "report"`, your OPRF service answered with a key your client doesn't pin (TH-51): investigate your server. `recovery-key-mismatch`: the phrase the user typed opens the account but the recovery wrap names another key, so someone with the account key rewrote it (D-56): answer it with `secureAccount`.
 - `team.ownerChanges` and `team.memberChanges`: owner list and roster changes since this account last verified the team, each with its signer (SP-15).
 - `team.state`: `not-joined`, `pending`, `ready` or `unverified`.
-- `team.owner().overview(activeIds)`, for owners: each account's `status` (`no-keys`, `awaiting-approval`, `approved`, `outdated`, `rekey-awaiting-approval`), its newest `keys` (a handle to approve), their `proof` (`recovery` or `none`), and warnings (`single-owner`, `members-awaiting-approval`, `rekeys-awaiting-approval`, `rotation-needed`) with the operation that clears each.
+- `team.owner().overview(activeIds)`, for owners: each account's `status` (`no-keys`, `awaiting-approval`, `approved`, `outdated`, `rekey-awaiting-approval`), its newest `keys` (a handle to approve), their `proof` (`recovery`, `invite` with the owner who made the link, or `none`), and warnings (`single-owner`, `members-awaiting-approval`, `rekeys-awaiting-approval`, `rotation-needed`, `invite-shared`) with the operation that clears each.
 
 `team.owner()` throws `NOT_AN_OWNER` for anyone else, so member screens can't reach admin operations. Every call takes and returns plain data.
 
@@ -115,8 +115,8 @@ It rotates out holders no longer active (never owners), approves re-keys proven 
 | Situation | Calls |
 | --- | --- |
 | **New user** | `vault.setup(pin)`, `beginRecoverySetup()`, `confirmRecoveryPhrase(typedBack, { currentPin: pin })` |
-| **Invite someone** | Put `team.inviteAnchor()` in the invite link's fragment; the joiner calls `vault.joinTeam(teamId, { anchor })`, which refuses a chain without it; every later open, in any context, starts from the floor it sets (D-48, D-50). It protects the joiner when the link reaches them outside your server (TH-04); when your server sends it, compare the anchor code before approving (integration guide) |
-| **Approve someone** | Check the request out of band, then `owner.approve([account.keys])` with the handles from `overview` (they carry the reviewed keys' hash, D-55): one rotation for all of them, joiners and re-keys alike. It refuses (`STALE_VERSION`) if newer keys appeared since the review, and with `TRUST_FAILURE` if the server serves other keys than those reviewed |
+| **Invite someone** | On the owner's client, put `owner.createInvite()` in the invite link's fragment, and let the owner share the link; the joiner calls `vault.joinTeam(teamId, { invite })`, which refuses a chain without its anchor; every later open, in any context, starts from the floor it sets (D-48, D-50). When the link reaches them outside your server, redirects included, the joiner can't be shown a forged team and the overview shows the join's proof as `invite` (TH-04, SP-24, D-68); otherwise compare the anchor code before approving (integration guide) |
+| **Approve someone** | Check the request out of band, unless the overview shows it proven (`invite` for a join, `recovery` for a re-key), then `owner.approve([account.keys])` with the handles from `overview` (they carry the reviewed keys' hash, D-55): one rotation for all of them, joiners and re-keys alike. It refuses (`STALE_VERSION`) if newer keys appeared since the review, and with `TRUST_FAILURE` if the server serves other keys than those reviewed |
 | **Set up a team with many members** | Invite everyone, let them join, then approve every `awaiting-approval` account from `overview` in one `owner.approve(...)` call: one version instead of one per member (integration guide) |
 | **Name devices** | After a registration, send your server `status().deviceId` with a label; show `listDevices()` joined with those labels, `current` marking this device |
 | **Someone leaves** | Drop them from `activeIds`; the next `reconcile` rotates. Or `owner.remove([accountId])` now. Then replace the team's inboxes if they must not read new submissions (TH-30) |

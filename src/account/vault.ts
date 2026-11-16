@@ -1,6 +1,6 @@
 // The account vault (§5, D-03): the only holder of the account key.
-import { decodeAnchor } from "../encoding/link.js";
-import { ConvoyError, isConvoyError, malformed } from "../errors.js";
+import { decodeAnchor, decodeInvite } from "../encoding/link.js";
+import { ConvoyError, isConvoyError, malformed, trustFailure } from "../errors.js";
 import {
   callPort,
   resolveSettings,
@@ -38,6 +38,7 @@ import {
 } from "./recovery.js";
 import { rotateAccount } from "./rotation.js";
 import { verifiedChain } from "../team/load.js";
+import { ticketSigner } from "../records/member-keys.js";
 import { currentOwners, exportBundles, newMemberKeys, newTeamOps, nextMemberKeysVersion, openBundles, openSession, recordVaultAnchor, vaultAnchorOf } from "./member-custody.js";
 import {
   acceptVersion,
@@ -505,30 +506,48 @@ export class Vault {
 
   /**
    * Creates this account's member keys for a team, if it has none; it stays `pending` until an
-   * owner approves them (§6.4). Verifies the served chain first, from the invite link's `anchor`
-   * if given and the vault's own anchor if it has one (D-59), else from version 1 (a first contact); the keys carry its tip as their
-   * floor, so every device and context starts from it (D-48, D-50). With keys already, only checks
-   * the anchor. Open the team then, here or in another context. Throws `RECOVERY_NOT_SET_UP`,
+   * owner approves them (§6.4). Verifies the served chain first, from the invite's anchor and the
+   * bare `anchor` if given, and the vault's own anchor if it has one (D-59), else from version 1
+   * (a first contact); the keys carry its tip as their floor, so every device and context starts
+   * from it (D-48, D-50). With an `invite`, its ticket must be signed by an owner of that tip, and
+   * the keys carry its proof (D-68, SP-24). With keys already, only checks the chain from every root
+   * the vault holds. Open the team then, here or in another context. Throws `RECOVERY_NOT_SET_UP`,
    * `MALFORMED_RECORD`, `UNSUPPORTED_VERSION`, `TRUST_FAILURE`.
    */
-  async joinTeam(teamId: string, options: { anchor?: string } = {}): Promise<void> {
+  async joinTeam(teamId: string, options: { anchor?: string; invite?: string } = {}): Promise<void> {
     const account = this.#requireAccount();
-    // The invite anchor and the vault's own anchor: a chain without both is refused (D-59).
-    const vault = await vaultAnchorOf(this.#ports, this.accountId, teamId);
-    const anchors = [...(options.anchor !== undefined ? [decodeAnchor(options.anchor)] : []), ...(vault ? [vault] : [])];
-    const [held] = await openBundles(this.#ports, account, teamId);
-    if (held) {
-      // With keys already, only check, against every root the vault holds: the floor too (D-59).
-      const roots = [...anchors, held.floor];
-      if (roots.length > 0) await verifiedChain(this.#ports, teamId, roots);
-      return;
+    const { suite } = this.#ports;
+    // Every link value is decoded before anything is fetched (§8).
+    const invite = options.invite !== undefined ? decodeInvite(options.invite) : undefined;
+    const pair = invite ? suite.signingKeyPair(invite.seed) : undefined;
+    try {
+      // The invite's and the bare anchors, and the vault's own anchor: a chain without all of them is refused (D-59).
+      const vault = await vaultAnchorOf(this.#ports, this.accountId, teamId);
+      const anchors = [
+        ...(invite ? [invite.anchor] : []),
+        ...(options.anchor !== undefined ? [decodeAnchor(options.anchor)] : []),
+        ...(vault ? [vault] : []),
+      ];
+      const [held] = await openBundles(this.#ports, account, teamId);
+      if (held) {
+        // With keys already, only check, against every root the vault holds: the floor too (D-59).
+        await verifiedChain(this.#ports, teamId, [...anchors, held.floor]);
+        return;
+      }
+      const recovery = await recoveryPublicKey(this.#ports, account);
+      const chain = await verifiedChain(this.#ports, teamId, anchors);
+      const tip = chain.records.at(-1)!;
+      // The ticket must come from an owner of the verified tip, before anything is written (§6.4).
+      if (invite && pair && !ticketSigner(suite, tip.owners, teamId, pair.publicKey, invite.ticketSignature)) throw trustFailure("bad_signature");
+      const floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
+      const proof = invite && pair ? { invite: { publicKey: pair.publicKey, secretKey: pair.secretKey, ticketSignature: invite.ticketSignature } } : {};
+      await commit(this.#ports, newMemberKeys(this.#ports, account, teamId, await nextMemberKeysVersion(this.#ports, account, teamId), { recoveryPublicKey: recovery, floor, ...proof }).ops);
+      await recordVaultAnchor(this.#ports, this.accountId, teamId, floor);
+    } finally {
+      // The seed lives only in the link: wiped on success and on failure (§6.4).
+      if (invite) suite.wipe(invite.seed);
+      if (pair) suite.wipe(pair.secretKey);
     }
-    const recovery = await recoveryPublicKey(this.#ports, account);
-    const chain = await verifiedChain(this.#ports, teamId, anchors);
-    const tip = chain.records.at(-1)!;
-    const floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
-    await commit(this.#ports, newMemberKeys(this.#ports, account, teamId, await nextMemberKeysVersion(this.#ports, account, teamId), { recoveryPublicKey: recovery, floor }).ops);
-    await recordVaultAnchor(this.#ports, this.accountId, teamId, floor);
   }
 
   /**

@@ -43,3 +43,31 @@ export function decodeAnchor(value: string): Anchor {
   return { version, hash };
 }
 
+
+const SEED_LENGTH = 32;
+const SIGNATURE_LENGTH = 64;
+
+/** An invite (§3.5, D-68): the current version's anchor, an invite seed and its ticket's signature. */
+export interface Invite {
+  readonly anchor: Anchor;
+  /** A secret: whoever holds it can make an invite proof (TH-43). */
+  readonly seed: Uint8Array;
+  readonly ticketSignature: Uint8Array;
+}
+
+export function encodeInvite(invite: Invite): string {
+  const { anchor, seed, ticketSignature } = invite;
+  if (anchor.version < 1 || anchor.hash.length !== HASH_LENGTH || seed.length !== SEED_LENGTH || ticketSignature.length !== SIGNATURE_LENGTH) throw malformed();
+  return PREFIX + toBase64url(enc(u32(anchor.version), bytes(anchor.hash), bytes(seed), bytes(ticketSignature)));
+}
+
+export function decodeInvite(value: string): Invite {
+  const reader = new Reader(fromBase64url(body(value)));
+  const version = reader.u32();
+  const hash = reader.bytes();
+  const seed = reader.bytes();
+  const ticketSignature = reader.bytes();
+  reader.end();
+  if (version < 1 || hash.length !== HASH_LENGTH || seed.length !== SEED_LENGTH || ticketSignature.length !== SIGNATURE_LENGTH) throw malformed();
+  return { anchor: { version, hash }, seed, ticketSignature };
+}

@@ -70,7 +70,7 @@ The library doesn't do any of the following. The integration owns them:
 - **Content storage and its pipeline** (D-25): storing and serving item parts, submission envelopes and submission parts; upload sessions, retries and quotas; not presenting an item until its key record is stored; cleaning up parts of drafts never sealed (D-27). Checks on files before encryption (type, size, content sniffing) and deduplication are the integration's too, with `partRef` as the reference it may send (D-28).
 - **Policy:** PIN length and strength rules, PIN hashing cost (above the library's floor, D-17), rate-limit numbers, the list of active accounts it gives `reconcile` at each owner session (D-31) inbox lifetimes and when to replace an inbox, the largest part the buffered API accepts (`maxBufferedSize`), device inactivity period, the restore window for removed wraps, and when to offer `secureAccount` after a lost device or leaked credential (D-36). The library takes these as parameters or exposes the operation; the integration decides when to call it.
 - **Isolating key custody:** where the account key lives (iframe, web worker, separate origin, native process), the channel between contexts, and which context may receive which team's keys. See [Key custody](#key-custody).
-- **Delivering links:** carrying link-share keys, inbox public keys and invite links (which carry the team's anchor) to the people who use them.
+- **Delivering links:** carrying link-share keys, inbox public keys and invite links (which carry the team's anchor and an invite seed, D-68) to the people who use them, without a redirect its server answers on the way.
 - **Protecting share links** (D-22). A share link is the key to its item. On the page that opens it:
   - read the key from the fragment and remove it at once (`takeLinkKey()` does both in a browser);
   - load no third-party scripts, analytics or error tracking, and never log the page address;
@@ -140,7 +140,8 @@ A server that breaks these rules can deny service or weaken PIN protection. It s
 
 The accepted risks a malicious server (A2) can use, with what the integration can do about each. The threat model has the details.
 
-- **Forge a team at first contact** (TH-04): to a joiner whose invite link it delivered, or a device with nothing stored. Deliver invite and repair anchors outside your server, or compare the anchor code ([integration guide](integration.md#invites-and-team-administration)).
+- **Forge a team, or a joiner's keys, at first contact** (TH-04): to a joiner whose invite link it delivered or redirected, to an owner approving an unproven join, or to a member re-joining on a device with no vault anchor. Build invite links on the owner's client and deliver them, and repair anchors, outside your server; compare the anchor code for unproven joins, which covers the team, not the keys ([integration guide](integration.md#invites-and-team-administration)).
+- **Make a proven join from a link it saw** (TH-43): a link your server delivered proves nothing.
 - **Show members different histories** (TH-38), with an owner's signing key, or when two owners each write the next version: no key transparency in v1. Detection only: members compare what they see.
 - **Hold back newer state** (TH-05, SP-07): keep a device between its floor and newer state, or serve an older wrap with an older floor. A device catches up once it sees the newer state.
 - **Serve a retired account key version** to a device with no stored state (SP-19): the old credentials open it. Recommend a new PIN and phrase when securing an account.

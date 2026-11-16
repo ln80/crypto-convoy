@@ -63,6 +63,8 @@ interface NewMemberKeysOptions {
   readonly recoveryPublicKey: Uint8Array;
   /** On a re-key with the phrase: the recovery signing key proves the new keys (D-33). */
   readonly recoverySigningSecretKey?: MemberKeysProofs["recoverySigningSecretKey"];
+  /** On a join with an invite: the invite key pair and ticket that prove the new keys (D-68). */
+  readonly invite?: MemberKeysProofs["invite"];
   /** The anchor floor the bundle carries (§4.3, D-48, D-66). */
   readonly floor: Anchor;
 }
@@ -121,7 +123,10 @@ function generateMemberKeys(
       createdAt: clock.now(),
     },
     pairs.signing.secretKey,
-    options.recoverySigningSecretKey ? { recoverySigningSecretKey: options.recoverySigningSecretKey } : {},
+    {
+      ...(options.recoverySigningSecretKey ? { recoverySigningSecretKey: options.recoverySigningSecretKey } : {}),
+      ...(options.invite ? { invite: options.invite } : {}),
+    },
   );
   return { raw, bundle: { memberKeysVersion, published, pairs } };
 }

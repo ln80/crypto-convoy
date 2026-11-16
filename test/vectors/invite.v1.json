@@ -1,0 +1,181 @@
+{
+  "file": "invite.v1",
+  "covers": "Protocol §3.5 invites, §4.2 invite proofs (D-68)",
+  "teamId": "team-invite",
+  "owners": [
+    {
+      "accountId": "invite owner",
+      "signingPublicKey": "o1wtvN2wH2mvTFT_Lh1Epr6-brfdiFfjBwn-zZ0A4KQ"
+    },
+    {
+      "accountId": "invite other owner",
+      "signingPublicKey": "9Wm5v3a-omo1sNqBllFrX165WcVd1I1vSoqTG-bL1oY"
+    }
+  ],
+  "invite": {
+    "anchor": {
+      "version": 3,
+      "hash": "3a8f24fee1739350fe223df786b39655d160c57491e1fca1f58468fcfe9a601b"
+    },
+    "seed": "a882ae5f4374521e7c569b5a5e4b0468fda942eb9e81961be9a26d29303514cf",
+    "publicKey": "2726fc5c3533e07cc9cdce84b7b9c262d61567706185450e96f7b16bce10b652",
+    "ticketMessage": "0000001e63727970746f2d636f6e766f792f76312f696e766974652d7469636b65740000000b7465616d2d696e76697465000000202726fc5c3533e07cc9cdce84b7b9c262d61567706185450e96f7b16bce10b652",
+    "ticketSignature": "dcd10be4d28bdf5ed801e2ae81b695c61ea995522410c83458e72383ac75ae186e1f2cd38d88c6c61cce1c273c3517f55adf3c26c819a313bae01ebf34cf6903",
+    "value": "1AAAAAwAAACA6jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgGwAAACCogq5fQ3RSHnxWm1peSwRo_alC656Blhvpom0pMDUUzwAAAEDc0Qvk0ovfXtgB4q6BtpXGHqmVUiQQyDRY5yODrHWuGG4fLNONiMbGHM4cJzw1F_Va3zwmyBmjE7rgHr80z2kD"
+  },
+  "records": [
+    {
+      "name": "proven join",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "member-keys",
+        "teamId": "team-invite",
+        "accountId": "dana",
+        "memberKeysVersion": 1,
+        "signingPublicKey": "qlSeImKUCvUvPtTxKSkrTV-kkmHGo7jziuxY9P8vSC0",
+        "encryptionPublicKey": "yDfU-FsSt7YzMakdPRZ5QgUQVk9tsT_Dn8qD0tMS1WY",
+        "recoveryPublicKey": "-s-8owsgBZLqARdok1gw_-5hckPMIdAIg5ul8Fzl7F0",
+        "createdAt": 1700000000,
+        "signature": "2bIIAq1qBAZFeJ1vCFIFNdoC4vRglA5y3Tjsp3pcJrj4LPPrrUR9Q2ipPMDKoN9V_Xm_XaqVPpleAHZRQ2KODg",
+        "invite": {
+          "publicKey": "Jyb8XDUz4HzJzc6Et7nCYtYVZ3BhhUUOlvexa84QtlI",
+          "ticketSignature": "3NEL5NKL317YAeKugbaVxh6plVIkEMg0WOcjg6x1rhhuHyzTjYjGxhzOHCc8NRf1Wt88JsgZoxO64B6_NM9pAw",
+          "signature": "OJyKG5UTohuS8nLGNC-9WNvJKhFcR5dBHEpERqmwZddubszC8bXs5pPkLrHFt7wPufPSI5UfeFE20qgzckxFDA"
+        }
+      },
+      "proofMessage": "0000002363727970746f2d636f6e766f792f76312f6d656d6265722d6b6579732d696e766974650000000b7465616d2d696e766974650000000464616e610000000100000020aa549e2262940af52f3ed4f129292b4d5fa49261c6a3b8f38aec58f4ff2f482d00000020c837d4f85b12b7b63331a91d3d1679420510564f6db13fc39fca83d2d312d56600000020facfbca30b200592ea011768935830ffee617243cc21d008839ba5f05ce5ec5d",
+      "issuer": "invite owner"
+    },
+    {
+      "name": "no invite field",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "member-keys",
+        "teamId": "team-invite",
+        "accountId": "dana",
+        "memberKeysVersion": 1,
+        "signingPublicKey": "qlSeImKUCvUvPtTxKSkrTV-kkmHGo7jziuxY9P8vSC0",
+        "encryptionPublicKey": "yDfU-FsSt7YzMakdPRZ5QgUQVk9tsT_Dn8qD0tMS1WY",
+        "recoveryPublicKey": "-s-8owsgBZLqARdok1gw_-5hckPMIdAIg5ul8Fzl7F0",
+        "createdAt": 1700000000,
+        "signature": "2bIIAq1qBAZFeJ1vCFIFNdoC4vRglA5y3Tjsp3pcJrj4LPPrrUR9Q2ipPMDKoN9V_Xm_XaqVPpleAHZRQ2KODg"
+      },
+      "issuer": null
+    },
+    {
+      "name": "proof copied onto another account's keys",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "member-keys",
+        "teamId": "team-invite",
+        "accountId": "erin",
+        "memberKeysVersion": 1,
+        "signingPublicKey": "Zx5ofumnwUw9-tLFaup4Te-nvkanw5DY0r7D6wA7Klk",
+        "encryptionPublicKey": "nFDLNom725WvwnXBFBCksvcSvBpeemmt8_apRR6H8xs",
+        "recoveryPublicKey": "XX0GoIvcAbxZo9M_Y7Dm7oSDuXKG5vcFUhpph0IeH0I",
+        "createdAt": 1700000100,
+        "signature": "qXzjEqF0cIHpz5lXX5cpDpp6bEDL1dSUYgcP9WzJqCR1eBqOAMBTClphhEqmztEhs25jGBnZ0KRgUJkPH-3cBw",
+        "invite": {
+          "publicKey": "Jyb8XDUz4HzJzc6Et7nCYtYVZ3BhhUUOlvexa84QtlI",
+          "ticketSignature": "3NEL5NKL317YAeKugbaVxh6plVIkEMg0WOcjg6x1rhhuHyzTjYjGxhzOHCc8NRf1Wt88JsgZoxO64B6_NM9pAw",
+          "signature": "OJyKG5UTohuS8nLGNC-9WNvJKhFcR5dBHEpERqmwZddubszC8bXs5pPkLrHFt7wPufPSI5UfeFE20qgzckxFDA"
+        }
+      },
+      "issuer": null
+    },
+    {
+      "name": "ticket signed by a member who isn't an owner",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "member-keys",
+        "teamId": "team-invite",
+        "accountId": "dana",
+        "memberKeysVersion": 1,
+        "signingPublicKey": "qlSeImKUCvUvPtTxKSkrTV-kkmHGo7jziuxY9P8vSC0",
+        "encryptionPublicKey": "yDfU-FsSt7YzMakdPRZ5QgUQVk9tsT_Dn8qD0tMS1WY",
+        "recoveryPublicKey": "-s-8owsgBZLqARdok1gw_-5hckPMIdAIg5ul8Fzl7F0",
+        "createdAt": 1700000000,
+        "signature": "2bIIAq1qBAZFeJ1vCFIFNdoC4vRglA5y3Tjsp3pcJrj4LPPrrUR9Q2ipPMDKoN9V_Xm_XaqVPpleAHZRQ2KODg",
+        "invite": {
+          "publicKey": "Jyb8XDUz4HzJzc6Et7nCYtYVZ3BhhUUOlvexa84QtlI",
+          "ticketSignature": "M-4Bunmh3asJBRwpfD59UxIYYc3hRs7kan7ZUORu44aPIcd_6U-e90E7FdlV3IG7CXipjkjMMdsdKyaC7JQqBA",
+          "signature": "OJyKG5UTohuS8nLGNC-9WNvJKhFcR5dBHEpERqmwZddubszC8bXs5pPkLrHFt7wPufPSI5UfeFE20qgzckxFDA"
+        }
+      },
+      "issuer": null
+    },
+    {
+      "name": "ticket of another invite key",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "member-keys",
+        "teamId": "team-invite",
+        "accountId": "dana",
+        "memberKeysVersion": 1,
+        "signingPublicKey": "qlSeImKUCvUvPtTxKSkrTV-kkmHGo7jziuxY9P8vSC0",
+        "encryptionPublicKey": "yDfU-FsSt7YzMakdPRZ5QgUQVk9tsT_Dn8qD0tMS1WY",
+        "recoveryPublicKey": "-s-8owsgBZLqARdok1gw_-5hckPMIdAIg5ul8Fzl7F0",
+        "createdAt": 1700000000,
+        "signature": "2bIIAq1qBAZFeJ1vCFIFNdoC4vRglA5y3Tjsp3pcJrj4LPPrrUR9Q2ipPMDKoN9V_Xm_XaqVPpleAHZRQ2KODg",
+        "invite": {
+          "publicKey": "I-RSTH2yv3snwaSyz7D_l11aEwKzBng5hKubx-U_4Kg",
+          "ticketSignature": "3NEL5NKL317YAeKugbaVxh6plVIkEMg0WOcjg6x1rhhuHyzTjYjGxhzOHCc8NRf1Wt88JsgZoxO64B6_NM9pAw",
+          "signature": "OJyKG5UTohuS8nLGNC-9WNvJKhFcR5dBHEpERqmwZddubszC8bXs5pPkLrHFt7wPufPSI5UfeFE20qgzckxFDA"
+        }
+      },
+      "issuer": null
+    }
+  ],
+  "refused": [
+    {
+      "name": "prefix 2",
+      "value": "2AAAAAwAAACA6jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgGwAAACCogq5fQ3RSHnxWm1peSwRo_alC656Blhvpom0pMDUUzwAAAEDc0Qvk0ovfXtgB4q6BtpXGHqmVUiQQyDRY5yODrHWuGG4fLNONiMbGHM4cJzw1F_Va3zwmyBmjE7rgHr80z2kD",
+      "error": "UNSUPPORTED_VERSION"
+    },
+    {
+      "name": "empty",
+      "value": "",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "version 0",
+      "value": "1AAAAAAAAACA6jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgGwAAACCogq5fQ3RSHnxWm1peSwRo_alC656Blhvpom0pMDUUzwAAAEDc0Qvk0ovfXtgB4q6BtpXGHqmVUiQQyDRY5yODrHWuGG4fLNONiMbGHM4cJzw1F_Va3zwmyBmjE7rgHr80z2kD",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "seed of 31 bytes",
+      "value": "1AAAAAwAAACA6jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgGwAAAB-ogq5fQ3RSHnxWm1peSwRo_alC656Blhvpom0pMDUUAAAAQNzRC-TSi99e2AHiroG2lcYeqZVSJBDINFjnI4Osda4Ybh8s042IxsYczhwnPDUX9VrfPCbIGaMTuuAevzTPaQM",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "signature of 63 bytes",
+      "value": "1AAAAAwAAACA6jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgGwAAACCogq5fQ3RSHnxWm1peSwRo_alC656Blhvpom0pMDUUzwAAAD_c0Qvk0ovfXtgB4q6BtpXGHqmVUiQQyDRY5yODrHWuGG4fLNONiMbGHM4cJzw1F_Va3zwmyBmjE7rgHr80z2k",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "hash of 31 bytes",
+      "value": "1AAAAAwAAAB86jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgAAAAIKiCrl9DdFIefFabWl5LBGj9qULrnoGWG-mibSkwNRTPAAAAQNzRC-TSi99e2AHiroG2lcYeqZVSJBDINFjnI4Osda4Ybh8s042IxsYczhwnPDUX9VrfPCbIGaMTuuAevzTPaQM",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "trailing byte",
+      "value": "1AAAAAwAAACA6jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgGwAAACCogq5fQ3RSHnxWm1peSwRo_alC656Blhvpom0pMDUUzwAAAEDc0Qvk0ovfXtgB4q6BtpXGHqmVUiQQyDRY5yODrHWuGG4fLNONiMbGHM4cJzw1F_Va3zwmyBmjE7rgHr80z2kDAA",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "a bare anchor",
+      "value": "1AAAAAwAAACA6jyT-4XOTUP4iPfeGs5ZV0WDFdJHh_KH1hGj8_ppgGw",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "a link key",
+      "value": "1qIKuX0N0Uh58VptaXksEaP2pQuuegZYb6aJtKTA1FM8",
+      "error": "MALFORMED_RECORD"
+    }
+  ]
+}

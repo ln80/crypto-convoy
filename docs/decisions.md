@@ -369,7 +369,7 @@ Consequence: one call keeps a team in order. A server that lies about the active
 
 ## D-32: Invite links carry a join proof
 
-Status: Deferred. Not in v1: the design below is recorded for a later version (D-11 addresses the same identity problem). Invites in v1 carry only the team's anchor (§6.4).
+Status: Superseded by D-68 (review 047), without the `invite` record. Kept as history: it was deferred, recorded for a later version (D-11 addresses the same identity problem).
 
 Why deferred: when the integration's own server delivers the invite (the usual case), the proof shows only that the joiner held a link the server also saw, so it stays a hint; making it act alone (an `autoApproveInvites` flag) would hand admission to mail delivery. Its cost (a record type, a link format, three labels, single-use rules) outweighs that.
 
@@ -799,7 +799,7 @@ Decision: every chain the vault verifies (opening, exporting, the leave check, a
 
 Rejected: letting an invite anchor replace the vault's anchor: the server can deliver the link (TH-04), and would roll the vault back.
 
-Consequence: a server withholding an existing member's wraps can't re-root a device that verified the team. On a device with no vault anchor, a join is a first contact (TH-04): the integration re-joins an existing member only with an owner's anchor.
+Consequence: a server withholding an existing member's wraps can't re-root a device that verified the team. On a device with no vault anchor, a join is a first contact (TH-04): the integration re-joins an existing member only with an owner's anchor, preferably through `rekey(teamId, { phrase, anchor })`, which keeps the new keys proven (D-60, review 047 G).
 
 ## D-60: `secureAccount` reports the product's teams it can't re-key
 
@@ -916,3 +916,24 @@ Rejected:
 - Signing inbox records with the creator's key: author signatures are deferred (D-09), and the creator was in that version's roster, so it wouldn't stop TH-50's actor either.
 
 Consequence: integrators may rebuild a link with `inboxLinkKey` instead of storing it; the duty to build it once and never rebuild it is retired. The server alone can't make `inboxLinkKey` return a key of its choosing: a changed `publicKey` or a record moved from another inbox doesn't unwrap. Accepted (TH-50, review 045 A): a holder of a team key version, a member removed since included, together with the server, can serve an `inbox` record with a key pair of their own, for an existing inbox or one created after their removal, a replacement inbox included; a link rebuilt from it then gives them what senders submit through it, so replacing an inbox (D-20) doesn't end their access for rebuilt links. Links already sent keep the key they carry. The server's write-once and current-version rules for `inbox` records (§11) are what keep such a record out. A failed `inboxLinkKey` has no fallback: the integration shows the error, never a key from its server (TH-21).
+
+## D-68: Invites carry a proof the server can't forge
+
+Status: Accepted. Supersedes D-32.
+
+Problem: an owner approving a join trusts the keys the server shows under the joiner's account: a first join carries no proof (§4.2), and the anchor code compares teams, not keys (review 047 B, E). A server alone can show the owner keys of its own, be sealed every later version, and leave the real joiner `pending`. D-32 deferred an invite proof because the server usually delivers invites, so a proof would show only that the joiner held a link the server also saw; an integration that lets owners deliver their links themselves removes that premise (review 047 C).
+
+Decision: an invite carries a one-time key pair the owner's client makes, vouched for by the owner (§3.5, §6.4):
+- `owner.createInvite()` draws an invite seed, derives an Ed25519 key pair from it, and signs a **ticket**, the invite public key bound to the team, with the caller's owner signing key. The invite value holds the current version's anchor, the seed and the ticket's signature. Nothing is stored: the seed lives only in the link.
+- `joinTeam(teamId, { invite })` takes the anchor as a root, checks the ticket against an owner of the verified chain's tip, then signs the new member keys with the invite key and publishes the proof in the `member-keys` record (§4.2). The seed is wiped.
+- An owner's client reads the proof as `invite` for an account that holds no version yet, when the ticket verifies with an owner of the current version and the invite key signed exactly those keys (§6.9). Anything else reads as no proof, as today. Two accounts proving with one ticket are reported (`invite-shared`).
+- Approval stays human: `reconcile` never approves a join (D-31). The proof replaces the out-of-band check of the joiner's keys, not the owner's decision to admit them.
+
+Rejected:
+- D-32's `invite` record (a join secret wrapped under the team key): a record type and server rule, and every member can read the secret and prove joins for anyone.
+- A secret derived from the owner's account key or member keys: no record, but only the issuing owner can check it, the check needs the vault, and a key serves two purposes.
+- A join code over the anchor and the joiner's keys hash (review 047 D): no protocol change, but a human comparison on every join, which owner-delivered links otherwise no longer need. It stays the integration guide's fallback in spirit: the anchor code covers the team for unproven joins.
+- Requiring an anchor or an invite in `joinTeam` (review 047, option 2): the library can't tell who delivered it, and a re-join needs no invite.
+- An expiry in the ticket: a new failure for a human to handle; a link already stops proving when its owner re-keys or leaves the owner list.
+
+Consequence: a join whose link never passed through the server is proven: the server can neither show a forged team to the joiner nor substitute the joiner's keys unnoticed (TH-04), and a session thief without the link can't publish a proven first join (TH-37). Integrators build invite links with `createInvite()` on the owner's client, deliver them outside their server, redirects included, and approve proven joins without the anchor code; unproven joins keep it. A link is a capability for a proven join (TH-43): its holder, or anyone it leaks to, can make one under their own account; owners still see who asks, and `invite-shared` reports reuse. A link stops proving when the owner who made it re-keys or stops being an owner: `joinTeam` refuses it (`TRUST_FAILURE`, `bad_signature`) and the owner makes a new one. `team.inviteAnchor()` stays for anchor codes and repair anchors (D-54).

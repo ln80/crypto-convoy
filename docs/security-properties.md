@@ -49,7 +49,7 @@ Developers, testers, reviewers, auditors.
 | SP-21 | A part reference reveals nothing without the item key |
 | SP-22 | Automatic owner actions never widen access |
 | SP-23 | A re-key proven by the recovery key is approved without an out-of-band check |
-| SP-24 | An invite proof shows the joiner held the invite link (deferred, D-32) |
+| SP-24 | An invite proof shows a joiner's keys came from an owner's invite link |
 | SP-25 | An open vault alone can't change the account's credentials |
 | SP-26 | A session can't destroy an account's private records |
 
@@ -391,20 +391,23 @@ Verification:
 
 Related threats: TH-10, TH-12, TH-13, TH-37, TH-41.
 
-### SP-24: An invite proof shows the joiner held the invite link
+### SP-24: An invite proof shows a joiner's keys came from an owner's invite link
 
-Property: an invite proof in a `member-keys` record verifies only with the join secret of an `invite` record that an owner of that version signed, over exactly those keys and that account. Owners see it as a hint; `reconcile` admits the joiner automatically only when the integration enables `autoApproveInvites`, only for an invite of the current team key version, and only once per invite.
+Property: an owner's client reads a join as proven by an invite (`invite`) only when the account holds no version yet, the record's ticket verifies with the signing key of an owner in the current version's owner list, over the team and the invite public key, and the invite key signed exactly that record's keys, team and account (§4.2, §6.9). The invite seed exists only in the link: the server, a member who isn't an owner, and a removed owner can't produce a proof, so keys the server publishes or shows under the joiner's account read as unproven (TH-04), and so do keys a session thief publishes before the joiner (TH-37). A joiner refuses an invite whose ticket no owner of the verified chain's tip signed, and writes nothing (§6.4). A proof never approves anything: `reconcile` never gives a version to a first-time joiner (SP-22, D-31).
 
-Limit: it proves possession of the link, not identity. Whoever saw the link (the integration's server and mail provider if they delivered it, anyone reading a stored outbox or logs) can make a valid proof (TH-43).
+Limits:
+- It proves possession of the link, not identity: whoever obtains the link (the server if it delivered or saw it, anyone it leaks to) can make a proof, under any account (TH-43). Two accounts proving with one ticket are reported (`invite-shared`), not refused; a server that withholds one of the records hides the report (TH-05).
+- A server can strip the proof: the join then reads as unproven, never as proven, and the integration treats it as any unproven join (anchor code, AS-06).
+- A server that rewrites the link on its way (a redirect with its own fragment) can show the joiner a forged team; the owner then sees the join unproven. Delivering the link outside the server, redirects included, is the integration's duty.
+- A link stops proving when its owner re-keys or leaves the owner list: the join is refused.
 
-Assumptions: AS-01. The integration keeps invite links out of its own UI and logs.
-
-Status: deferred (D-32). Not claimed by v1.
+Assumptions: AS-01, AS-02; the link reaches the joiner on a channel the server doesn't write.
 
 Verification:
-- `test/security/invite-proof.test.ts`: a valid proof; a wrong secret, another account, other keys; an invite of an older version; a second join with one invite.
+- `test/security/invite-proof.test.ts`: a proven join; a forged team served at the join is refused by the invite's anchor; keys the server published under the account read unproven; a proof copied onto other keys, another account or another team; a ticket by a member who isn't an owner, by a removed owner, by an owner who re-keyed; a stripped proof; a ticket refused at join with nothing written; a re-key carrying an invite isn't `invite`; one ticket proving two accounts warns `invite-shared`; `reconcile` doesn't approve a proven join.
+- `test/vectors/invite.v1.json`, replayed by `test/compatibility/invite.vectors.test.ts`.
 
-Related threats: TH-02, TH-04, TH-37, TH-43.
+Related threats: TH-04, TH-37, TH-43.
 
 ## Credentials and records
 

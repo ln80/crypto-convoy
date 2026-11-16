@@ -3,7 +3,8 @@
 import { toBase64url } from "../encoding/base64url.js";
 import { ConvoyError, isConvoyError, malformed, trustFailure } from "../errors.js";
 import { callPort } from "../ports.js";
-import { keysHash, parseListedMemberKeys, type MemberKeys } from "../records/member-keys.js";
+import { encodeInvite } from "../encoding/link.js";
+import { keysHash, parseListedMemberKeys, signTicket, type MemberKeys } from "../records/member-keys.js";
 import type { Holder } from "./access.js";
 import { commitTeam } from "./context.js";
 import {
@@ -64,6 +65,25 @@ export class TeamOwner {
   /** The current team key version. */
   get version(): number {
     return this.#core.current().version;
+  }
+
+  /**
+   * An invite for a link the owner delivers outside the server (§3.5, §6.4, D-68): the current
+   * version's anchor, a fresh invite seed and the ticket this owner signs for its public key.
+   * Nothing is stored. The value is a secret: whoever holds it can make a proven join (TH-43).
+   * Throws `NOT_GRANTED`, `NOT_AN_OWNER`.
+   */
+  createInvite(): string {
+    const signer = this.#core.ownerSigner();
+    const { suite } = this.#core.ports;
+    const seed = suite.generateSigningSeed();
+    const pair = suite.signingKeyPair(seed);
+    try {
+      const ticketSignature = signTicket(suite, signer.secretKey, this.#core.teamId, pair.publicKey);
+      return encodeInvite({ anchor: { version: this.#core.current().version, hash: this.#core.currentHash() }, seed, ticketSignature });
+    } finally {
+      suite.wipe(seed, pair.secretKey);
+    }
   }
 
   /**
@@ -233,6 +253,7 @@ export class TeamOwner {
     return {
       version: current.version,
       owners: current.owners.map((o) => o.accountId),
+      ownerKeys: current.owners,
       self: core.accountId,
       selfHeld,
       holders,

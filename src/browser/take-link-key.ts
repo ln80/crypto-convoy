@@ -9,8 +9,10 @@ export interface TakeLinkKeyOptions {
 }
 
 /**
- * Takes the key from the fragment and removes the fragment from the address bar and history,
- * even when the value is invalid. Returns it for `openSharedItem` or `submitToInbox`.
+ * Takes a key (an item key or an inbox public key) from the fragment and removes the fragment
+ * from the address bar and history, even when the value is invalid. Returns it for
+ * `openSharedItem` or `submitToInbox`. Never for an anchor or an invite, which aren't keys and are
+ * refused (§3.5): read those from your own fragment format.
  * Throws `MALFORMED_RECORD` or `UNSUPPORTED_VERSION`; returns `null` when there is no fragment.
  */
 export function takeLinkKey(options: TakeLinkKeyOptions = {}): string | null {

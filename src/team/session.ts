@@ -140,7 +140,7 @@ export class TeamSession {
     return this.#requireChain().records.at(-1)!.owners.map((o) => o.accountId);
   }
 
-  /** The anchor to put in an invite link's fragment (§6.4). */
+  /** The current version's bare anchor: for anchor codes and owners' repair anchors (§6.4, §6.8). Invite links carry `owner().createInvite()` (D-68). */
   inviteAnchor(): string {
     const chain = this.#requireChain();
     const version = this.currentVersion;

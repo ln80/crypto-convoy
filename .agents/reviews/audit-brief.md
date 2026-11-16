@@ -51,7 +51,7 @@ Constant-time comparisons, key wiping in JavaScript (copies the runtime keeps), 
 
 ### 9. Integration duties
 
-What the protocol leaves to the integration (`docs/scope.md`, the integration guide): an authentic channel between contexts (D-29, TH-49), invite links delivered outside the server (TH-04), the vault isolated from team sessions, ending other sessions before `secureAccount` (D-43). Questions: is each duty stated so an integrator can't miss it, and is any accepted risk acceptable only if the integrator does more than the guide says? doconvoy's `e2eev2` module is a sample integration to check against.
+What the protocol leaves to the integration (`docs/scope.md`, the integration guide): an authentic channel between contexts (D-29, TH-49), invite links delivered outside the server (TH-04), the vault isolated from team sessions, ending other sessions before `secureAccount` (D-43). Questions: is each duty stated so an integrator can't miss it, and is any accepted risk acceptable only if the integrator does more than the guide says? doconvoy's `e2eev2` module is a sample integration to check against. Review 047 checked the invite path: a server redirect on the anchor's way (047-A); not checked: every sign-in path (login codes, an external identity provider) keeping the fragment.
 
 ### 10. Limits of the formal models
 

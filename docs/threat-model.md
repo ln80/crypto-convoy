@@ -51,7 +51,7 @@ Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membe
 | AS-03 | A device is not compromised **while** it is in use (no malware, no malicious browser extension). A device stolen afterwards is in scope (TH-10). |
 | AS-04 | TLS protects traffic between clients and the server. |
 | AS-05 | The server keeps the OPRF key secret and enforces PIN rate limits ([server contract](scope.md#server-contract), rules 1–2). If not, see TH-09. Whatever answers PIN evaluations without the key can't fake them (TH-51). |
-| AS-06 | When an owner confirms a member's request (joining, new keys), they can check it is genuine through a channel the server doesn't control (in person, phone, another messenger). Without fingerprints (D-11) the check confirms the request, not the keys the server shows, which an unproven approval trusts (TH-04). |
+| AS-06 | When an owner confirms a member's request (joining, new keys), they can check it is genuine through a channel the server doesn't control (in person, phone, another messenger). Without fingerprints (D-11) the check confirms the request, not the keys the server shows, which an unproven approval trusts (TH-04); an invite proof covers a join's keys (SP-24, D-68). |
 | AS-07 | A member can copy every key they were given. Their keys are decrypted in their own browser, which they control: developer tools, a modified script or an extension can read them. Removal only protects what is encrypted with keys they never received. |
 
 ## Index
@@ -61,7 +61,7 @@ Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membe
 | TH-01 | Server reads stored items or keys | A1, A2 | Mitigated: SP-01 |
 | TH-02 | Server swaps a member key or adds a fake member | A2 | Mitigated: SP-04 |
 | TH-03 | Server forges the owner list | A2 | Mitigated: SP-05 |
-| TH-04 | Server impersonates a team or a member at first contact | A2 | Accepted (D-11 deferred); limited by the anchor floor and the vault's anchor to a join, a re-join on a device with no vault anchor, an owner's repair anchor and an unproven re-key: SP-07 (D-48, D-50, D-54, D-59) |
+| TH-04 | Server impersonates a team or a member at first contact | A2 | Partly mitigated: SP-24 for a join whose invite link never passed through the server (D-68); accepted otherwise (D-11 deferred), limited by the anchor floor and the vault's anchor to an unproven join, a re-join on a device with no vault anchor, an owner's repair anchor and an unproven re-key: SP-07 (D-48, D-50, D-54, D-59) |
 | TH-05 | Server rolls back or hides team state | A2 | Partly mitigated: SP-07 (anchors, anchor floor in the member keys, D-48, D-52, D-66); residual accepted |
 | TH-06 | Server modifies or moves encrypted items | A2 | Mitigated: SP-03 |
 | TH-07 | Offline PIN guessing from a stolen backup | A1 | Mitigated: SP-08 |
@@ -93,7 +93,7 @@ Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membe
 | TH-34 | PIN hashing cost set too low | Integration error, A2 | Mitigated: library hard floor (D-17, SP-08) |
 | TH-35 | A timestamp shown as proof of when something was sent | A5, A10 | Accepted; integration must not present it as trusted |
 | TH-36 | Session thief destroys the account | A11 | Mitigated: SP-09, SP-26 (removed and replaced records archived for a restore window, server contract, D-39, D-42) |
-| TH-37 | Session thief injects member keys | A11 | Partly mitigated: SP-12 (pinned approvals), SP-22 (no automatic approval without proof), SP-23 (recovery proof); residual accepted |
+| TH-37 | Session thief injects member keys | A11 | Partly mitigated: SP-12 (pinned approvals), SP-22 (no automatic approval without proof), SP-23 (recovery proof), SP-24 (invite proof for first joins); residual accepted |
 | TH-38 | Split view: two records for one version | A6 with A2 | Accepted (needs key transparency) |
 | TH-39 | A team's keys reach the wrong context | A9, A3, A2 | Mitigated: SP-02 (sealed transfer); which context receives, and a channel the server can't write, are the integration's |
 | TH-49 | A forged transfer opens a forged team | A2, A9 | Accepted: the integration's channel between contexts (SP-02 Limit, D-29) |
@@ -113,7 +113,7 @@ Dormant threats, not applicable in v1 (kept so their ids stay stable, and to ret
 | --- | --- | --- | --- |
 | TH-33 | Removed owner signs grants for versions they owned | A4, A6 | Not applicable in v1: no grants (D-37) |
 | TH-42 | The server hides grants to suppress a rotation | A2 | Not applicable in v1: no grants; who holds a version is the signed roster (D-37) |
-| TH-43 | An invite link leaks | A2, A11, A1 | Not applicable in v1: invite links carry no secret (D-32 deferred) |
+| TH-43 | An invite link leaks | A2, A11, A1 | Accepted: the link is the capability for a proven join; approval stays human and reuse is reported: SP-24 (D-68) |
 
 ---
 
@@ -157,12 +157,12 @@ Actor: malicious server (A2).
 
 Attack: the first time a client meets something, it has nothing earlier to compare against. This is the trust-on-first-use (TOFU) problem. The server can:
 
-- present a completely forged team, with fake owners from the start, to a user joining it or opening it on a device with no stored state;
+- present a completely forged team, with fake owners from the start, to a user joining it, or re-joining on a device with no vault anchor whose wraps it withholds;
 - give an owner its own keys in place of a new member's keys.
 
 Impact: the user trusts fake owners and their fake members, or the owner seals the team key to the server.
 
-Disposition: accepted in v1, by choice: out-of-band fingerprints are deferred (D-11, SP-20). The exposure is limited to the join: every later change is checked against what the client accepted (SP-05, SP-07), and the member keys carry an anchor floor from the join on, so every device of the member starts from it, in either context (D-48, D-50). A joiner whose invite anchor travelled outside the server isn't exposed at all; one without it, or whose link the server delivered, trusts the chain served at join, unless the joiner and an owner compare a code of their anchors out of band before the owner approves (the integration guide's anchor code, review 043 A). So does an existing member re-joining without an anchor on a device with no vault anchor, when the server withholds its wraps (D-59); with a vault anchor, the join refuses a chain without it. An owner approving an unproven re-key trusts the keys the server shows, as for a join: proven re-keys don't (review 019 C).
+Disposition: partly mitigated by SP-24 (D-68): a join whose invite link never passed through the server, redirects included, is proven on both sides: the joiner verifies the chain from the link's anchor, and the owner sees the joiner's keys signed by an invite key an owner vouched for, which the server can't produce. Otherwise accepted in v1, by choice: out-of-band fingerprints are deferred (D-11, SP-20). The exposure is limited to the join: every later change is checked against what the client accepted (SP-05, SP-07), and the member keys carry an anchor floor from the join on, so every device of the member starts from it, in either context (D-48, D-50). An unproven join (no invite, or a link the server delivered or redirected) trusts the chain served, unless the joiner and an owner compare the anchor code before the owner approves (review 043 A), and trusts the keys the owner approves, which the anchor code doesn't cover: the server can show the owner keys of its own, and the real joiner stays `pending` (review 047 B, E). So does an existing member re-joining without an anchor on a device with no vault anchor, when the server withholds its wraps (D-59); with a vault anchor, the join refuses a chain without it. An owner approving an unproven re-key trusts the keys the server shows, as for a join: proven re-keys don't (review 019 C).
 
 An owner's anchor given to repair a floor (`rekey`, `secureAccount`, D-54) is a second first contact: it replaces every root the vault holds, this device's local anchor included (review 035 A), and nothing authenticates who sent it. One that reaches the user through the server, or from someone posing as an owner, roots the account's devices on the chain it names: with the server, a forged team, or a real older version below a removal the account had verified, whose key the removed member still holds (review 013 C). Accepted as the integration's duty, like the invite anchor: the repair anchor comes from an owner, outside the server. Closing it belongs to the same deferred mechanism as fingerprints (D-11).
 
@@ -476,7 +476,7 @@ Attack: publishes member keys under the victim's account in a team: a join befor
 
 Impact: the attacker reads the team from that rotation on.
 
-Disposition: partly mitigated: only a re-key signed by the member's recovery key is proven, which a session can't produce (SP-23); approvals hold for exactly the reviewed keys, and `reconcile` never approves an unproven one (SP-12, SP-22); keys the member's vault didn't make can't block it (D-43, TH-47), and are reported for the teams where the vault holds keys; `secureAccount` with the product's `teamIds` reports a listed team where it holds none (D-60). Accepted: keys published, or a team created, under the account where the vault holds no keys go unreported, since a session acts as the user in the product (review 030 C); an owner who approves an unproven request without the out-of-band check (AS-06); invite proofs, which would cover first joins, are deferred (D-32).
+Disposition: partly mitigated: only a re-key signed by the member's recovery key is proven, which a session can't produce (SP-23); approvals hold for exactly the reviewed keys, and `reconcile` never approves an unproven one (SP-12, SP-22); keys the member's vault didn't make can't block it (D-43, TH-47), and are reported for the teams where the vault holds keys; `secureAccount` with the product's `teamIds` reports a listed team where it holds none (D-60). Accepted: keys published, or a team created, under the account where the vault holds no keys go unreported, since a session acts as the user in the product (review 030 C); an owner who approves an unproven request without the out-of-band check (AS-06). A first join proven by an invite needs the link, which a session thief doesn't see where the owner delivers it outside the product (SP-24, D-68).
 
 ### TH-46: Session thief corrupts private team records
 
@@ -654,8 +654,8 @@ Disposition: not applicable in v1. Who receives a version is the roster signed i
 
 Actor: the integration's server or mail provider (A2), a session thief who can see the invite in the product (A11), a data thief reading a stored outbox or logs (A1).
 
-Attack: uses a join secret in the invite link to publish keys with a valid invite proof under the invitee's account.
+Attack: uses the invite seed in the link to publish keys with a valid invite proof, under the invitee's account (with the session or the server) or under an account of its own.
 
-Impact: the owner sees a proof that doesn't mean what it claims, or, with automatic approval, the attacker is admitted.
+Impact: the owner sees a proven join that isn't the invitee's, and may approve it without the out-of-band check.
 
-Disposition: not applicable in v1: invite proofs are deferred (D-32), and an invite link carries only the team's anchor, which is not a secret (§6.4). The threat returns with D-32.
+Disposition: accepted (D-68): the link is the capability, as for share links (TH-23); a link the server delivered or saw proves nothing. Approval stays human (D-31), the overview names the account and the owner who made the link, and a ticket that proves more than one account is reported (`invite-shared`, SP-24). Keeping links out of the server, its logs and stored outboxes, and gating the invite page on the invited person's sign-in, are integration duties ([integration guide](integration.md#invites-and-team-administration)).

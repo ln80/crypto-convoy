@@ -13,6 +13,8 @@ export const LABELS = [
   "member-keys",
   "member-keys-recovery",
   "member-keys-hash",
+  "member-keys-invite",
+  "invite-ticket",
   "member-keys-wrap",
   "team-key-version",
   "team-key-link",

@@ -1,6 +1,7 @@
 // What an owner sees and what `reconcile` may do on its own (§6.9, D-31, SP-22). Pure: no I/O, no keys.
 import { toBase64url } from "../encoding/base64url.js";
-import { hasValidRecoveryProof, keysHash, type MemberKeys } from "../records/member-keys.js";
+import { hasValidRecoveryProof, inviteIssuer, keysHash, type MemberKeys } from "../records/member-keys.js";
+import type { SignerRef } from "../records/common.js";
 import type { Holder } from "./access.js";
 
 /** Keys an owner reviewed: an approval holds for exactly these keys, named by version and keys hash (§6.5, D-55). */
@@ -16,8 +17,11 @@ export function handleOf(keys: MemberKeys): KeysHandle {
   return { accountId: keys.accountId, memberKeysVersion: keys.memberKeysVersion, keysHash: toBase64url(keysHash(keys.suite, keys)) };
 }
 
-/** What vouches for an account's newest keys (§6.8, §6.9): only a recovery proof acts without a human (D-38). */
-export type ProofKind = "recovery" | "none";
+/**
+ * What vouches for an account's newest keys (§6.8, §6.9): only a recovery proof acts without a
+ * human (D-38); an invite proof stands for the out-of-band check of a join's keys (D-68).
+ */
+export type ProofKind = "recovery" | "invite" | "none";
 
 export type AccountStatus = "no-keys" | "awaiting-approval" | "approved" | "outdated" | "rekey-awaiting-approval";
 
@@ -29,6 +33,8 @@ export interface AccountOverview {
   readonly keys?: KeysHandle;
   /** What vouches for `keys`. Absent for `no-keys`. */
   readonly proof?: ProofKind;
+  /** For an `invite` proof: the owner who made the invite (§6.9). */
+  readonly inviteIssuer?: string;
   readonly isOwner: boolean;
   /** Whether the integration listed the account as active. */
   readonly active: boolean;
@@ -36,7 +42,7 @@ export interface AccountOverview {
 
 /** Something that needs an owner, with the operation that clears it (§6.9). */
 export interface OwnerWarning {
-  readonly code: "single-owner" | "members-awaiting-approval" | "rekeys-awaiting-approval" | "rotation-needed";
+  readonly code: "single-owner" | "members-awaiting-approval" | "rekeys-awaiting-approval" | "rotation-needed" | "invite-shared";
   readonly accountIds: readonly string[];
   readonly action: "setOwners" | "approve" | "reconcile";
 }
@@ -61,6 +67,8 @@ export interface NeedsHuman {
 export interface MembershipSnapshot {
   readonly version: number;
   readonly owners: readonly string[];
+  /** The current version's owner list, with signing keys: tickets are checked against it (§4.2). */
+  readonly ownerKeys: readonly SignerRef[];
   /** The calling owner: never removed. */
   readonly self: string;
   /** Holders of the current version: its roster (D-37). */
@@ -87,11 +95,33 @@ function heldKeys(snapshot: MembershipSnapshot, accountId: string): MemberKeys |
   return held && snapshot.keys.get(accountId)?.find((k) => k.memberKeysVersion === held.memberKeysVersion);
 }
 
-function proofOf(snapshot: MembershipSnapshot, newest: MemberKeys): ProofKind {
+function proofOf(snapshot: MembershipSnapshot, newest: MemberKeys, status: AccountStatus): { proof: ProofKind; inviteIssuer?: string } {
+  // An invite proves only a first join: an account that holds no version yet (§4.2, SP-24).
+  if (status === "awaiting-approval") {
+    const issuer = inviteIssuer(newest, snapshot.ownerKeys);
+    return issuer ? { proof: "invite", inviteIssuer: issuer } : { proof: "none" };
+  }
   const held = heldKeys(snapshot, newest.accountId);
   // Recovery proves a re-key only against the recovery key of the keys held now (§4.2).
   const proven = held && newest.memberKeysVersion > held.memberKeysVersion && hasValidRecoveryProof(newest, held.recoveryPublicKey);
-  return proven ? "recovery" : "none";
+  return { proof: proven ? "recovery" : "none" };
+}
+
+/**
+ * `invite-shared` (§6.9, TH-43): an account proven by an invite whose public key another account's
+ * published record also carries: one link used twice.
+ */
+function sharedInvites(snapshot: MembershipSnapshot, accounts: readonly AccountOverview[]): string[] {
+  const shared = new Set<string>();
+  for (const a of accounts) {
+    if (a.proof !== "invite") continue;
+    const own = snapshot.keys.get(a.accountId)!.at(-1)!.invite!.publicKey;
+    for (const [accountId, records] of snapshot.keys) {
+      if (accountId === a.accountId) continue;
+      if (records.some((r) => r.invite && r.suite.equal(r.invite.publicKey, own))) shared.add(a.accountId).add(accountId);
+    }
+  }
+  return [...shared].sort();
 }
 
 function statusOf(snapshot: MembershipSnapshot, accountId: string, newest: MemberKeys | undefined): AccountStatus {
@@ -110,7 +140,7 @@ export function overviewOf(snapshot: MembershipSnapshot): TeamOverview {
     const status = statusOf(snapshot, accountId, newest);
     const base = { accountId, status, isOwner: snapshot.owners.includes(accountId), active: snapshot.active.has(accountId) };
     if (!newest) return base;
-    return { ...base, keys: handleOf(newest), proof: proofOf(snapshot, newest) };
+    return { ...base, keys: handleOf(newest), ...proofOf(snapshot, newest, status) };
   });
 
   const warnings: OwnerWarning[] = [];
@@ -122,6 +152,8 @@ export function overviewOf(snapshot: MembershipSnapshot): TeamOverview {
   if (rekeys.length > 0) warnings.push({ code: "rekeys-awaiting-approval", accountIds: rekeys, action: "approve" });
   const inactive = of((a) => !a.active && a.status !== "no-keys" && snapshot.holders.some((h) => h.accountId === a.accountId));
   if (inactive.length > 0) warnings.push({ code: "rotation-needed", accountIds: inactive, action: "reconcile" });
+  const shared = sharedInvites(snapshot, accounts);
+  if (shared.length > 0) warnings.push({ code: "invite-shared", accountIds: shared, action: "approve" });
   return { version: snapshot.version, owners: [...snapshot.owners], accounts, warnings };
 }
 

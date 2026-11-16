@@ -73,6 +73,7 @@ describe("SP-22: the reconcile plan never widens access outside its rule", () =>
     const snapshot: MembershipSnapshot = {
       version: VERSION,
       owners: [self, ...ids.filter((_, i) => cases[i]!.owner)],
+      ownerKeys: [signer],
       self,
       holders,
       keys,
