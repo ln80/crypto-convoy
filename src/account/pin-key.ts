@@ -30,10 +30,15 @@ export async function derivePinKey(
   if (refused) throw new ConvoyError(refused);
   const publicKey = input.oprfKeys.get(kdf.oprfKeyId)!;
   const pin = utf8(input.pin.normalize("NFKC"));
-  const a = suite.passwordHash(pin, kdf.salt, kdf.opslimit, kdf.memlimit);
-  const info = labelled("pin-oprf", string(accountId));
-  const { blind, blindedElement, tweakedKey } = suite.oprfBlind(a, info, publicKey);
+  // Every secret below is wiped whatever fails, Argon2id and blinding included (review 049 I).
+  let a: Uint8Array | undefined;
+  let blind: Uint8Array | undefined;
   try {
+    a = suite.passwordHash(pin, kdf.salt, kdf.opslimit, kdf.memlimit);
+    const info = labelled("pin-oprf", string(accountId));
+    const blinded = suite.oprfBlind(a, info, publicKey);
+    blind = blinded.blind;
+    const { blindedElement, tweakedKey } = blinded;
     // One call, one rate-limited attempt: a failure is reported, never retried.
     const evaluated = await callPort(() =>
       oprf.evaluate({ accountId, blindedElement, oprfKeyId: kdf.oprfKeyId, purpose: input.purpose }),
@@ -44,7 +49,7 @@ export async function derivePinKey(
     suite.wipe(y);
     return pinKey;
   } finally {
-    suite.wipe(pin, a, blind);
+    suite.wipe(pin, ...(a ? [a] : []), ...(blind ? [blind] : []));
   }
 }
 

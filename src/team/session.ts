@@ -18,6 +18,7 @@ import { holdersOf, openOwnAccess, type Holder, type OwnAccess } from "./access.
 import { TeamOwner } from "./owner.js";
 import type { Signer } from "./rotation.js";
 import type { MemberKeys } from "../records/member-keys.js";
+import { checkId } from "../encoding/json.js";
 
 /** What this account can do in the team (§9). */
 export type AccessState = "not-joined" | "pending" | "ready" | "unverified";
@@ -169,8 +170,9 @@ export class TeamSession {
    */
   beginItem(): ItemDraft {
     this.#writeVersion();
-    return newItemDraft(this.#ports, (itemKey, manifest, itemId) =>
-      this.#atCurrentVersion(async (version) => {
+    return newItemDraft(this.#ports, (itemKey, manifest, itemId) => {
+      checkId(itemId);
+      return this.#atCurrentVersion(async (version) => {
         const record = sealItem(
           this.#ports.suite,
           { teamId: this.teamId, itemId, teamKeyVersion: version, createdBy: this.accountId, createdAt: this.#ports.clock.now() },
@@ -179,8 +181,8 @@ export class TeamSession {
           manifest,
         );
         await commitTeam(this.#ports.store, [{ op: "create", key: { type: "item", teamId: this.teamId, itemId }, record: itemToJson(record) }]);
-      }),
-    );
+      });
+    });
   }
 
   /**
@@ -204,6 +206,7 @@ export class TeamSession {
 
   /** Creates an inbox at the current version, retrying once if it moved; the link key goes in the inbox link's fragment (§7.4). */
   async createInbox(inboxId: string): Promise<{ linkKey: string }> {
+    checkId(inboxId);
     return this.#atCurrentVersion(async (version) =>
       storeInbox(this.#ports, this.#ports.store, { teamId: this.teamId, inboxId, teamKeyVersion: version, createdBy: this.accountId }, await this.#teamKey(version)),
     );
@@ -230,6 +233,7 @@ export class TeamSession {
    * rebuilt with `inboxLinkKey` stays exposed to them together with the server (TH-50).
    */
   async replaceInbox(inboxId: string, newInboxId: string): Promise<{ linkKey: string }> {
+    checkId(newInboxId);
     await fetchInbox(this.#ports.store, this.teamId, inboxId);
     return this.createInbox(newInboxId);
   }

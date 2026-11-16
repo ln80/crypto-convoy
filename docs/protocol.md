@@ -39,7 +39,7 @@ How values are written down, so two implementations produce the same bytes.
 
 | Id | Chosen by | Form |
 | --- | --- | --- |
-| `accountId`, `teamId`, `itemId`, `inboxId`, `submissionId` | The integration | Opaque UTF-8 string, 1–128 bytes, no NUL. Unique in its scope (`itemId` and `inboxId` within a team, `submissionId` within an inbox). It may be assigned by the integration's server after the first part is encrypted: ids are bound when a draft is sealed (D-26). |
+| `accountId`, `teamId`, `itemId`, `inboxId`, `submissionId` | The integration | Opaque UTF-8 string, 1–128 bytes, no NUL. Unique in its scope (`itemId` and `inboxId` within a team, `submissionId` within an inbox). It may be assigned by the integration's server after the first part is encrypted: ids are bound when a draft is sealed (D-26). Writers check an id as readers do, before anything is built: an invalid one is `MALFORMED_RECORD` and writes nothing (review 049 E). |
 | `deviceId` | The library, at registration | 16 random bytes, base64url without padding. |
 | Part `index` | The library | Position of a part in its item or submission, from 0. |
 
@@ -225,7 +225,7 @@ The reader pulls chunks of 4 MiB + 17 bytes and fails with `DECRYPTION_FAILED` i
 - a non-final chunk is short;
 - any tag other than `MESSAGE` or `FINAL` appears.
 
-The **default API is buffered**: it returns the plaintext only after the `FINAL` chunk and every check of §8 have passed. It refuses with `MALFORMED_RECORD`, before downloading, any part whose `ciphertextSize` in the manifest exceeds `maxBufferedSize`, an integration setting, so a sender or member can't exhaust the reader's memory with an oversized part (TH-25). A **streaming API is opt-in**, for content too large to hold in memory: it delivers only authenticated chunks and ends with an error if the content is incomplete. Consumers of the streaming API must discard what they received when it does, for example by writing to a temporary file and keeping it only on success (SP-18).
+The **default API is buffered**: it returns the plaintext only after the `FINAL` chunk and every check of §8 have passed. It refuses with `MALFORMED_RECORD`, before downloading, any part whose `ciphertextSize` in the manifest exceeds `maxBufferedSize`, an integration setting, so a sender or member can't exhaust the reader's memory with an oversized part (TH-25). A **streaming API is opt-in**, for content too large to hold in memory: it delivers only authenticated chunks and ends with an error if the content is incomplete. A chunk is authenticated by the content key, which an item's share link carries: a link holder, with whoever serves the ciphertext, can feed every chunk but the last, and only the end of the stream checks the ciphertext hash the key record lists (TH-23). Consumers of the streaming API must discard what they received when it does, for example by writing to a temporary file and keeping it only on success (SP-18).
 
 The **ciphertext hash** of a stream is BLAKE2b-256 of its full output, header included.
 
@@ -238,7 +238,7 @@ Every value the library puts in a link starts with a one-character **format vers
 - `encodeAnchor(version, recordHash)` = `"1"` followed by `enc(u32 version, bytes recordHash)` in base64url without padding. An **anchor** lets a client start from a chain position it received outside the server: an owner's repair anchor (§6.8), or the one an invite carries. `decodeAnchor` accepts only `"1"` followed by exactly that encoding, with a 32-byte hash and a version ≥ 1.
 - `encodeInvite(version, recordHash, inviteSeed, ticketSignature)` = `"1"` followed by `enc(u32 version, bytes recordHash, bytes inviteSeed, bytes ticketSignature)` in base64url without padding (about 200 characters): an **invite** (§6.4, D-68), the current version's anchor, a 32-byte invite seed and the 64-byte signature of the invite's ticket. `ticketSignature = sign(ownerSigningKey, "invite-ticket", teamId, bytes invitePublicKey)`, where the invite key pair is the Ed25519 key pair of the seed. `decodeInvite` accepts only `"1"` followed by exactly that encoding, with those lengths and a version ≥ 1. The seed is a secret: it lets its holder make an invite proof (TH-43).
 
-A reader is told which kind it reads: a value of one kind is never accepted as another. Any other prefix is `UNSUPPORTED_VERSION`; anything else that doesn't decode is `MALFORMED_RECORD`.
+A reader is told which kind it reads. Anchors and invites have their own lengths, so neither is accepted as the other or as a key; item keys, inbox public keys and transfer requests (§3.8) share one layout, and only the caller tells them apart. Any other prefix is `UNSUPPORTED_VERSION`; anything else that doesn't decode is `MALFORMED_RECORD`.
 
 The integration places these values in the URL fragment (after `#`), which browsers don't send to servers. A server can still write a fragment: a redirect whose `Location` carries one replaces the link's. A link that must not depend on the server reaches the page that uses it without a redirect the server answers (TH-04, TH-21).
 
@@ -681,7 +681,7 @@ Every owner change is a rotation (§6.6) whose new version carries the new owner
 
 Adding an owner, removing an owner and replacing an owner's signing key (after a re-key) are all this one operation. Any single owner can run it, so a team with two or more owners never depends on one person (SP-16).
 
-A removed owner isn't in the owner list of version n+1 or any later version, so their signatures are refused for all of them. They still hold versions up to n (AS-07), but can't give any version to anyone (TH-33).
+A removed owner isn't in the owner list of version n+1 or any later version, so their signatures are refused for all of them, by every client whose roots are at or above the removal; a client whose roots are all below it (a joiner with an invite made before the removal, a device served an older floor) can be shown a fork the removed owner signs, with the server (TH-38, review 049 B). They still hold versions up to n (AS-07), but can't give any version to anyone (TH-33).
 
 ### 6.8 Re-keying a member
 
@@ -883,6 +883,7 @@ Operations are asynchronous. An expected failure (§9) is thrown as a `ConvoyErr
 // Account vault: holds the account key; only what needs it runs here (scope, "Key custody").
 vault.status()                            → { account: "not-set-up" | "locked" | "unlocked", deviceRegistered, deviceId,
                                           //   recovery: "not-set-up" | "set-up", pin: "not-set-up" | "set-up" }
+                                          //   throws TRUST_FAILURE (rollback) below the version this device accepted (§4.1)
 vault.warnings()                          → recovery not set up; no PIN (D-40); teams whose keys need re-keying (`rekey-needed`; answer: rekey with the phrase, D-56);
                                           //   teams with keys this vault didn't make, or whose bundles fail (`foreign-member-keys`, D-43, D-58; answer: secureAccount, D-54);
                                           //   a PIN upgrade that failed (`pin-upgrade-failed`; a failed proof: report it, TH-51);

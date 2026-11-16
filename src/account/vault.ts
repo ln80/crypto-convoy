@@ -1,5 +1,6 @@
 // The account vault (§5, D-03): the only holder of the account key.
 import { decodeAnchor, decodeInvite } from "../encoding/link.js";
+import { checkId } from "../encoding/json.js";
 import { ConvoyError, isConvoyError, malformed, trustFailure } from "../errors.js";
 import {
   callPort,
@@ -107,6 +108,8 @@ export type { RekeyReport };
 
 /** Opens an account's vault. Loads libsodium; throws `MALFORMED_RECORD` for settings below the floor. */
 export async function createVault(options: VaultOptions, accountId: string): Promise<Vault> {
+  // Ids are checked as readers check them, so nothing is stored that no reader opens (§1, review 049 E).
+  checkId(accountId);
   await ready();
   const ports: AccountPorts = {
     suite: CURRENT_SUITE,
@@ -209,7 +212,7 @@ export class Vault {
   async confirmRecoveryPhrase(phrase: string, options: { currentPhrase?: string; currentPin?: string } = {}): Promise<RekeyReport> {
     const account = this.#requireAccount();
     const pending = this.#pendingPhrase;
-    if (pending === null || !samePhrase(phrase, pending)) throw new ConvoyError("WRONG_CREDENTIAL");
+    if (pending === null || !samePhrase(this.#ports.suite, phrase, pending)) throw new ConvoyError("WRONG_CREDENTIAL");
     // A wrap that doesn't parse or whose key can't be read is still replaced, never read (D-56).
     const old = (await storedRecoveryKey(this.#ports, account)).present;
     const { currentPhrase, currentPin } = options ?? {};
@@ -266,9 +269,11 @@ export class Vault {
     const kdf = wrap.kdf!;
     // The key id is the settings', never the server's (D-53).
     const outdated = kdf.opslimit < argon2.write.opslimit || kdf.memlimit < argon2.write.memlimit || (oprf.writeKeyId !== null && kdf.oprfKeyId !== oprf.writeKeyId);
+    if (ops.length > 0) await commit(this.#ports, ops);
     if (outdated && !this.#upgradeFailure) {
       try {
-        ops.push(...replaceWrap(await pinWrap(this.#ports, account, pin)));
+        // Written apart from the registration: a refused write fails the upgrade, never the unlock (review 049 G).
+        await commit(this.#ports, replaceWrap(await pinWrap(this.#ports, account, pin)));
       } catch (error) {
         // The PIN was verified: only the upgrade failed, so the unlock stands with the old wrap; it is
         // reported, and not tried again here, so it never spends an evaluation per unlock (§5.4).
@@ -276,7 +281,6 @@ export class Vault {
         this.#upgradeFailure = error;
       }
     }
-    if (ops.length > 0) await commit(this.#ports, ops);
     await this.#keepDevice(device);
     await this.#open(account);
   }
@@ -407,7 +411,7 @@ export class Vault {
     const signer = (await typedPhrase(this.#ports, current, input.phrase)).signing;
     try {
       const pending = this.#pendingPhrase;
-      if (input.newPhrase !== undefined && (pending === null || !samePhrase(input.newPhrase, pending))) throw new ConvoyError("WRONG_CREDENTIAL");
+      if (input.newPhrase !== undefined && (pending === null || !samePhrase(this.#ports.suite, input.newPhrase, pending))) throw new ConvoyError("WRONG_CREDENTIAL");
       const anchors = new Map(Object.entries(input.anchors ?? {}).map(([teamId, anchor]) => [teamId, decodeAnchor(anchor)]));
       const listed = productTeams(input.teamIds);
       // Listed before anything is written, so a store error writes nothing; a rotation re-wraps the same teams (§5.11, D-58).
@@ -452,9 +456,13 @@ export class Vault {
     throw malformed();
   }
 
-  /** Whether the account is set up, the vault unlocked, and this device registered (§12). Never calls the OPRF. */
+  /**
+   * Whether the account is set up, the vault unlocked, and this device registered (§12). Never calls
+   * the OPRF. Throws `TRUST_FAILURE` (`rollback`) for a version below the one this device accepted.
+   */
   async status(): Promise<VaultStatus> {
-    const version = await callPort(() => this.#ports.store.getAccountKeyVersion(this.accountId));
+    // Never below the version this device accepted: a server answering lower is a rollback (§4.1, review 049 H).
+    const version = await currentVersion(this.#ports, this.accountId);
     if (version === null) return { account: "not-set-up", deviceRegistered: false, deviceId: null, recovery: "not-set-up", pin: "not-set-up" };
     // A wrap that can't be read still says the method is set up; `warnings()` names it (D-58).
     const has = async (method: "recovery" | "pin") =>
@@ -496,6 +504,7 @@ export class Vault {
 
   /** Creates a team with this account as its first owner (§6.3). Throws `STALE_VERSION` if it exists. */
   async createTeam(teamId: string): Promise<void> {
+    checkId(teamId);
     const account = this.#requireAccount();
     const version = await nextMemberKeysVersion(this.#ports, account, teamId);
     const { ops, floor } = newTeamOps(this.#ports, account, teamId, await recoveryPublicKey(this.#ports, account), version);
@@ -515,19 +524,18 @@ export class Vault {
    * `MALFORMED_RECORD`, `UNSUPPORTED_VERSION`, `TRUST_FAILURE`.
    */
   async joinTeam(teamId: string, options: { anchor?: string; invite?: string } = {}): Promise<void> {
+    checkId(teamId);
     const account = this.#requireAccount();
     const { suite } = this.#ports;
-    // Every link value is decoded before anything is fetched (§8).
+    // Every link value is decoded before anything is derived or fetched (§8).
+    const bare = options.anchor !== undefined ? decodeAnchor(options.anchor) : undefined;
     const invite = options.invite !== undefined ? decodeInvite(options.invite) : undefined;
-    const pair = invite ? suite.signingKeyPair(invite.seed) : undefined;
+    let pair: KeyPair | undefined;
     try {
+      pair = invite ? suite.signingKeyPair(invite.seed) : undefined;
       // The invite's and the bare anchors, and the vault's own anchor: a chain without all of them is refused (D-59).
       const vault = await vaultAnchorOf(this.#ports, this.accountId, teamId);
-      const anchors = [
-        ...(invite ? [invite.anchor] : []),
-        ...(options.anchor !== undefined ? [decodeAnchor(options.anchor)] : []),
-        ...(vault ? [vault] : []),
-      ];
+      const anchors = [...(invite ? [invite.anchor] : []), ...(bare ? [bare] : []), ...(vault ? [vault] : [])];
       const [held] = await openBundles(this.#ports, account, teamId);
       if (held) {
         // With keys already, only check, against every root the vault holds: the floor too (D-59).
@@ -555,6 +563,7 @@ export class Vault {
    * (§5.8, SP-02). Needs `anchors`. A device with no anchor starts from the keys' floor (D-48).
    */
   async openTeam(teamId: string): Promise<TeamSession> {
+    checkId(teamId);
     return openSession(this.#ports, this.#requireAccount(), teamId);
   }
 
@@ -563,6 +572,7 @@ export class Vault {
    * context may ask is the integration's. Throws `MALFORMED_RECORD`, `UNSUPPORTED_VERSION`, `NOT_GRANTED`.
    */
   async exportTeamKeys(teamId: string, request: string): Promise<string> {
+    checkId(teamId);
     return exportBundles(this.#ports, this.#requireAccount(), teamId, request);
   }
 
@@ -576,6 +586,7 @@ export class Vault {
    * `oldPhrase` the team's keys don't carry), `MALFORMED_RECORD` (`oldPhrase` without `phrase`).
    */
   async rekey(teamId: string, options: { phrase?: string; oldPhrase?: string; anchor?: string } = {}): Promise<void> {
+    checkId(teamId);
     const account = this.#requireAccount();
     const { phrase, oldPhrase } = options;
     if (oldPhrase !== undefined && phrase === undefined) throw malformed();
@@ -610,6 +621,7 @@ export class Vault {
    * Throws `LAST_OWNER` for a listed owner, who steps down first (D-65), `TRUST_FAILURE` if the chain doesn't verify.
    */
   async leaveTeam(teamId: string): Promise<void> {
+    checkId(teamId);
     const account = this.#requireAccount();
     const owners = await currentOwners(this.#ports, account, teamId);
     // A listed owner steps down first (setOwners without it): owners never leave the list behind them (D-65).

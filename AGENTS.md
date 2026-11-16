@@ -30,7 +30,7 @@ Never implement behaviour the protocol doesn't specify. If the spec is missing o
 7. **Never retry an OPRF evaluation automatically.**
 8. **Randomness only from libsodium**; primitives only through the suite registry.
 9. **Boundaries:** dependency allowlist, platform-neutral core, public API only through `src/index.ts`.
-10. **The application never sees raw keys** (D-15); the vault/session custody split is respected (D-03).
+10. **The application never sees raw keys** through the API (D-15; code holding the vault can export to a receiver of its own, TH-39); the vault/session custody split is respected (D-03).
 
 ## Guides and skills
 

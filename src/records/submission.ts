@@ -107,14 +107,19 @@ export function parseSubmission(json: unknown, expected: SubmissionContext): Sub
 /** §7.6 step 2. Throws `DECRYPTION_FAILED` or `MALFORMED_RECORD`. */
 export function openEnvelope(record: Submission, inboxKey: KeyPair): Envelope {
   const body = open(record.suite, inboxKey, "submission", envelopeContext(record), record.sealedEnvelope);
+  let contentKey: Uint8Array | undefined;
   try {
     const reader = new Reader(body);
-    const contentKey = reader.bytes();
+    contentKey = reader.bytes();
     const createdAt = reader.u64();
     const manifest = readManifest(reader);
     reader.end();
     if (contentKey.length !== KEY) throw decryptionFailed();
     return { contentKey, createdAt, manifest };
+  } catch (error) {
+    // The content key never outlives a failed envelope (review 049 I).
+    if (contentKey) record.suite.wipe(contentKey);
+    throw error;
   } finally {
     record.suite.wipe(body);
   }

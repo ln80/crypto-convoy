@@ -88,13 +88,13 @@ Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membe
 | TH-28 | Server deletes or withholds data | A2 | Accepted (availability) |
 | TH-29 | Network attacker reads or alters traffic | A3 | Mitigated: SP-01, SP-03 |
 | TH-30 | Removed member opens new submissions to an existing inbox | A4 with A1 | Accepted in v1 (D-20); remedy: replace the inbox |
-| TH-31 | Anyone with an inbox link submits fake content | A10 | Accepted (out of scope) |
+| TH-31 | Anyone with an inbox link submits fake content | A10, A2 | Accepted (out of scope; the server reads the inbox key, D-69) |
 | TH-32 | Recorded ciphertexts broken by a future quantum computer | A1, A2 | Accepted in v1 |
 | TH-34 | PIN hashing cost set too low | Integration error, A2 | Mitigated: library hard floor (D-17, SP-08) |
 | TH-35 | A timestamp shown as proof of when something was sent | A5, A10 | Accepted; integration must not present it as trusted |
 | TH-36 | Session thief destroys the account | A11 | Mitigated: SP-09, SP-26 (removed and replaced records archived for a restore window, server contract, D-39, D-42) |
 | TH-37 | Session thief injects member keys | A11 | Partly mitigated: SP-12 (pinned approvals), SP-22 (no automatic approval without proof), SP-23 (recovery proof), SP-24 (invite proof for first joins); residual accepted |
-| TH-38 | Split view: two records for one version | A6 with A2 | Accepted (needs key transparency) |
+| TH-38 | Split view: two records for one version | A6 or A4 with A2 | Accepted (needs key transparency): SP-05 Limit |
 | TH-39 | A team's keys reach the wrong context | A9, A3, A2 | Mitigated: SP-02 (sealed transfer); which context receives, and a channel the server can't write, are the integration's |
 | TH-49 | A forged transfer opens a forged team | A2, A9 | Accepted: the integration's channel between contexts (SP-02 Limit, D-29) |
 | TH-50 | A key holder and the server rewrite or add items or inboxes | A4, A5 or A6 with A2 | Accepted: the server's write-once rule (SP-03 Limit, SP-14 Limit, D-09 deferred) |
@@ -149,7 +149,7 @@ Attack: presents a modified chain of team key versions that adds an owner it con
 
 Impact: the fake owner approves fake members (TH-02 succeeds).
 
-Disposition: mitigated by SP-05: each version carries its owner list, is signed by an owner of the previous version and links to its hash, and version numbers are consecutive (D-19, §4.5). A removed owner is in no later owner list, so their signatures are refused for every later version.
+Disposition: mitigated by SP-05: each version carries its owner list, is signed by an owner of the previous version and links to its hash, and version numbers are consecutive (D-19, §4.5). A removed owner is in no later owner list, so their signatures are refused for every later version, by every client whose roots are at or above the removal; a client whose roots are all below it (a joiner with an invite made before the removal, a device served an older floor) can be shown a fork the removed owner signs, with the server (TH-38, review 049 B).
 
 ### TH-04: Server impersonates a team or a member at first contact
 
@@ -184,7 +184,7 @@ Attack: alters a ciphertext, swaps two items or two parts of an item, drops or r
 
 Impact: users see wrong or altered content, or content attributed to the wrong place.
 
-Disposition: mitigated by SP-03. Every ciphertext is authenticated and bound to its team, item and key version.
+Disposition: mitigated by SP-03. Every ciphertext is authenticated and bound to its team, item and key version. A submission isn't the server's to modify, but the server can seal a new one to the inbox's public key, under any id (TH-31, D-69).
 
 ### TH-24: Downgrade to an old version or weak algorithm
 
@@ -258,13 +258,13 @@ Disposition: accepted in v1. Every record names its algorithm suite (SP-17), so 
 
 ### TH-38: Split view
 
-Actor: a malicious or stolen owner key (A6) together with a malicious server (A2).
+Actor: a malicious or stolen owner key (A6) together with a malicious server (A2); or an owner removed since (A4, who keeps their signing key, AS-07), against clients whose roots are all below the removal.
 
-Attack: the owner key signs two different records for the same version, and the server shows each to a different group of members. Each group sees a valid chain.
+Attack: the owner key signs two different records for the same version, and the server shows each to a different group of members. Each group sees a valid chain. A removed owner signs a fork from the version they last owned; a client rooted below the removal (a joiner with an invite made before it, a device served an older floor) can't tell it from the real chain, opens it `ready`, and writes under a key the removed owner holds (review 049 B).
 
 Impact: members are silently split; each group may admit members or rotate without the other knowing.
 
-Disposition: accepted. It needs an owner key and the server together, since an honest server stores one record per version, and members on different branches can't open each other's new items, so the split surfaces as failures. A full fix needs key transparency, which is out of v1.
+Disposition: accepted (SP-05 Limit). It needs an owner key and the server together, since an honest server stores one record per version, and members on different branches can't open each other's new items, so the split surfaces as failures. A full fix needs key transparency, which is out of v1.
 
 ### TH-40: The server confirms a stored file from its reference
 
@@ -614,17 +614,17 @@ Attack: opens the link.
 
 Impact: the shared item.
 
-Disposition: accepted (D-22): the link is the capability, for reading and, with whoever serves the record, for what other recipients of the link see: members refuse such a record (§7.3), and expiry or one-time viewing are the integration's server-side controls. The library keeps the key out of what the server sees when the link carries it in the URL fragment under the share-link checklist ([scope.md](scope.md#what-the-integration-does)). The key does reach a server when the integration's own server sends the link (as in TH-21), or when an email security service rewrites links, fragment included.
+Disposition: accepted (D-22): the link is the capability, for reading and, with whoever serves the record, for what other recipients of the link see: members refuse such a record (§7.3), and a streamed read only at the end of the part, after every chunk but the last (§3.4, SP-18), and expiry or one-time viewing are the integration's server-side controls. The library keeps the key out of what the server sees when the link carries it in the URL fragment under the share-link checklist ([scope.md](scope.md#what-the-integration-does)). The key does reach a server when the integration's own server sends the link (as in TH-21), or when an email security service rewrites links, fragment included.
 
 ### TH-31: Anyone with an inbox link submits fake content
 
-Actor: outsider (A10).
+Actor: outsider (A10); the server (A2), which reads the inbox public key from the `inbox` record.
 
-Attack: sends content that pretends to come from someone else, or sends a large volume of submissions.
+Attack: sends content that pretends to come from someone else, or sends a large volume of submissions. The server can also seal a submission under a genuine one's id and serve it in its place.
 
-Impact: misleading or unwanted submissions.
+Impact: misleading or unwanted submissions; with the server, a genuine submission replaced by one members open as normally.
 
-Disposition: accepted, out of scope. Inbox submissions are anonymous by design: the protocol protects their confidentiality, not the sender's identity. Rate limiting and abuse handling belong to the integration.
+Disposition: accepted, out of scope (D-69). Inbox submissions are anonymous by design: the protocol protects their confidentiality, not the sender's identity, and the record keeps the public key so a server can build the links and reminders it sends. Attributing a submission to a person, rate limiting, abuse handling and write-once content storage belong to the integration.
 
 ## Dormant threats
 

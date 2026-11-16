@@ -58,16 +58,32 @@ export interface Invite {
 export function encodeInvite(invite: Invite): string {
   const { anchor, seed, ticketSignature } = invite;
   if (anchor.version < 1 || anchor.hash.length !== HASH_LENGTH || seed.length !== SEED_LENGTH || ticketSignature.length !== SIGNATURE_LENGTH) throw malformed();
-  return PREFIX + toBase64url(enc(u32(anchor.version), bytes(anchor.hash), bytes(seed), bytes(ticketSignature)));
+  const encoded = enc(u32(anchor.version), bytes(anchor.hash), bytes(seed), bytes(ticketSignature));
+  try {
+    return PREFIX + toBase64url(encoded);
+  } finally {
+    // The seed is a secret: no copy of it outlives the call (review 049 I).
+    encoded.fill(0);
+  }
 }
 
 export function decodeInvite(value: string): Invite {
-  const reader = new Reader(fromBase64url(body(value)));
-  const version = reader.u32();
-  const hash = reader.bytes();
-  const seed = reader.bytes();
-  const ticketSignature = reader.bytes();
-  reader.end();
-  if (version < 1 || hash.length !== HASH_LENGTH || seed.length !== SEED_LENGTH || ticketSignature.length !== SIGNATURE_LENGTH) throw malformed();
-  return { anchor: { version, hash }, seed, ticketSignature };
+  const raw = fromBase64url(body(value));
+  let seed: Uint8Array | undefined;
+  try {
+    const reader = new Reader(raw);
+    const version = reader.u32();
+    const hash = reader.bytes();
+    seed = reader.bytes();
+    const ticketSignature = reader.bytes();
+    reader.end();
+    if (version < 1 || hash.length !== HASH_LENGTH || seed.length !== SEED_LENGTH || ticketSignature.length !== SIGNATURE_LENGTH) throw malformed();
+    return { anchor: { version, hash }, seed, ticketSignature };
+  } catch (error) {
+    seed?.fill(0);
+    throw error;
+  } finally {
+    // The seed is a secret: the decoded buffer is zeroed; the caller owns the copy it returns (review 049 I).
+    raw.fill(0);
+  }
 }

@@ -48,12 +48,19 @@ export async function openBundles(ports: AccountPorts, account: OpenAccount, tea
     .filter(({ wrap }) => wrap.teamId === teamId)
     .sort((a, b) => b.wrap.memberKeysVersion - a.wrap.memberKeysVersion);
   const bundles: MemberBundle[] = [];
-  for (const { wrap, bundle } of opened) {
-    const json = await callPort(() => store.get({ type: "member-keys", teamId, accountId, memberKeysVersion: wrap.memberKeysVersion }));
-    const published = parseMemberKeys(json, { teamId, accountId, memberKeysVersion: wrap.memberKeysVersion });
-    // A wrap that opens is the account's: one its published keys don't match is a trust failure, not absent.
-    checkBundle(suite, bundle, published);
-    bundles.push({ memberKeysVersion: wrap.memberKeysVersion, published, pairs: bundleKeyPairs(suite, bundle), floor: bundle.floor });
+  try {
+    for (const { wrap, bundle } of opened) {
+      const json = await callPort(() => store.get({ type: "member-keys", teamId, accountId, memberKeysVersion: wrap.memberKeysVersion }));
+      const published = parseMemberKeys(json, { teamId, accountId, memberKeysVersion: wrap.memberKeysVersion });
+      // A wrap that opens is the account's: one its published keys don't match is a trust failure, not absent.
+      checkBundle(suite, bundle, published);
+      bundles.push({ memberKeysVersion: wrap.memberKeysVersion, published, pairs: bundleKeyPairs(suite, bundle), floor: bundle.floor });
+    }
+  } catch (error) {
+    // Nothing opened survives a failure (review 049 I).
+    for (const { bundle } of opened) suite.wipe(bundle.signingSeed, bundle.encryptionSecretKey);
+    for (const b of bundles) suite.wipe(b.pairs.signing.secretKey);
+    throw error;
   }
   return bundles;
 }
@@ -76,7 +83,8 @@ interface NewMemberKeysOptions {
  */
 export async function nextMemberKeysVersion(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<number> {
   const published = await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId: account.accountId }));
-  const versions = published.map((json) => (json as { memberKeysVersion?: unknown }).memberKeysVersion);
+  // Entries aren't parsed here: read the field only from an object, so a garbled entry is a typed error (D-23, review 049 F).
+  const versions = published.map((json) => (typeof json === "object" && json !== null ? (json as { memberKeysVersion?: unknown }).memberKeysVersion : undefined));
   for (const version of versions) {
     if (!Number.isSafeInteger(version) || (version as number) < 1 || (version as number) >= 2 ** 32 - 1) throw new ConvoyError("MALFORMED_RECORD");
   }

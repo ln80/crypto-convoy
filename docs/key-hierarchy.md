@@ -269,7 +269,7 @@ Three kinds of records carry signatures. They hold no secret, but they decide wh
 
 Each owner's signing key must also be the one in that account's published member keys record, so "bob became an owner" really is about Bob's key (SP-15). That's a direct lookup, with nothing to compute. Every owner change (add, remove, replace a key) creates a new version (D-13), so a version's owner list never changes once written, and version numbers are consecutive: nobody chooses them.
 
-A removed owner isn't in the owner list of any later version, so their signatures are refused for all of them. They hold the versions they owned (AS-07), but can't give any version to anyone: a version is only held through its own roster (D-37).
+A removed owner isn't in the owner list of any later version, so their signatures are refused for all of them, by every client whose roots are at or above the removal; a client whose roots are all below it (a joiner with an invite made before the removal, a device served an older floor) can be shown a fork the removed owner signs, with the server (TH-38, review 049 B). They hold the versions they owned (AS-07), but can't give any version to anyone: a version is only held through its own roster (D-37).
 
 ## Who can open what
 
@@ -395,7 +395,7 @@ Every owner change is a rotation whose new version carries the new owner list. T
 
 - **Adding an owner:** the new owner must already be a member holding the current version.
 - **Removing an owner:** members whose current access was given by the removed owner are shown to the rotating owner as a warning before they receive the new version. It's a warning, not a guarantee: a later rotation by another owner hides that origin.
-- After removal, the removed owner's signatures are refused for every later version.
+- After removal, the removed owner's signatures are refused for every later version, by every client rooted at or above the removal (TH-38).
 
 ### An owner loses their credentials
 

@@ -5,7 +5,8 @@ import { checkId } from "../encoding/json.js";
 import { verifiedChain } from "../team/load.js";
 import { callPort } from "../ports.js";
 import { openAccountKeyWrap, openRecoveryPublicKey } from "../records/account-key-wrap.js";
-import type { KeyPair } from "../suites/suite.js";
+import type { KeyPair, Suite } from "../suites/suite.js";
+import { utf8 } from "../internal/bytes.js";
 import type { MemberBundle } from "../team/context.js";
 import type { AccountPorts, OpenAccount } from "./context.js";
 import { newMemberKeys, nextMemberKeysVersion, openBundles, openedWraps, recordVaultAnchor, vaultAnchorOf } from "./member-custody.js";
@@ -18,10 +19,16 @@ export interface RekeyReport {
   readonly failed: readonly string[];
 }
 
-/** Same words, whatever the spacing and case: the user types the phrase back (§5.10). */
-export function samePhrase(a: string, b: string): boolean {
-  const words = (p: string) => p.normalize("NFKD").trim().toLowerCase().split(/\s+/).join(" ");
-  return words(a) === words(b);
+/**
+ * Same words, whatever the spacing and case: the user types the phrase back (§5.10). Compared as
+ * hashes in constant time, like any secret (review 049 I).
+ */
+export function samePhrase(suite: Suite, a: string, b: string): boolean {
+  const words = (p: string) => suite.hash(utf8(p.normalize("NFKD").trim().toLowerCase().split(/\s+/).join(" ")));
+  const [x, y] = [words(a), words(b)];
+  const same = suite.equal(x, y);
+  suite.wipe(x, y);
+  return same;
 }
 
 /**
@@ -205,6 +212,8 @@ export async function teamsWithForeignKeys(ports: AccountPorts, account: OpenAcc
     const [newest] = bundles;
     const published = await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId: account.accountId }));
     const newer = published.some((json) => {
+      // An entry that isn't a record is something this vault didn't make: reported, never a crash (D-23, review 049 F).
+      if (typeof json !== "object" || json === null) return true;
       const version = (json as { memberKeysVersion?: unknown }).memberKeysVersion;
       return typeof version === "number" && newest !== undefined && version > newest.memberKeysVersion;
     });

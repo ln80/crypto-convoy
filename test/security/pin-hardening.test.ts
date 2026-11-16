@@ -10,6 +10,7 @@ import { openAccountKeyWrap, parseAccountKeyWrap } from "../../src/records/accou
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { FakeOprfServer } from "../../src/testing/index.js";
 import { FAST, world } from "../support/fixtures.js";
+import { StoreConflictError } from "../../src/errors.js";
 
 const code = (c: string) => expect.objectContaining({ code: c });
 const trust = (reason: string) => expect.objectContaining({ code: "TRUST_FAILURE", reason });
@@ -157,6 +158,26 @@ describe("SP-08: a PIN guess needs a server evaluation", () => {
     expect((await device.vault.status()).account).toBe("unlocked");
     expect((await pinWrapOf(device.store))!.kdf.oprfKeyId).toBe(1);
     expect(await device.vault.warnings()).toContainEqual({ code: "pin-upgrade-failed", teamIds: [], action: "changePin" });
+  });
+
+  it("the unlock stands when the store refuses only the upgrade's write, and the upgrade isn't retried in that vault (review 049 G)", async () => {
+    const w = world();
+    await w.account("alice");
+    w.oprf.rotateKey();
+    const device = await w.device("alice");
+    device.store.onCommit((ops) => {
+      if (ops.some((op) => op.op === "replace" && op.key.type === "account-key-wrap" && (op.key as { method?: string }).method === "pin")) throw new StoreConflictError();
+    });
+    const before = w.oprf.attempts("alice");
+    await device.vault.unlockWithPin("1234");
+    expect((await device.vault.status()).account).toBe("unlocked");
+    expect((await pinWrapOf(device.store))!.kdf.oprfKeyId).toBe(1);
+    expect(await device.vault.warnings()).toContainEqual({ code: "pin-upgrade-failed", teamIds: [], action: "changePin" });
+    // One evaluation to open, one for the new wrap; a second unlock in this vault spends one only.
+    expect(w.oprf.attempts("alice") - before).toBe(2);
+    device.vault.lock();
+    await device.vault.unlockWithPin("1234");
+    expect(w.oprf.attempts("alice") - before).toBe(3);
   });
 
   it("TH-51: a forged evaluation at the upgrade is reported, and not retried at each unlock (review 009 D)", async () => {

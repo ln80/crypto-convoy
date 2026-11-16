@@ -8,6 +8,8 @@ import { streamDecrypt, streamDecryptChunks, streamEncrypt } from "../../src/blo
 import { string } from "../../src/encoding/canonical.js";
 import { labelled } from "../../src/encoding/labels.js";
 import { createVault } from "../../src/account/vault.js";
+import { createLinkClient } from "../../src/content/link-client.js";
+import { createTeamKeyReceiver } from "../../src/team/receiver.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { FAST } from "../support/fixtures.js";
 import { ContentStore } from "../support/content-store.js";
@@ -148,5 +150,46 @@ describe("SP-18: the buffered API refuses oversized parts before downloading", (
       yield new Uint8Array(1);
     }
     await expect(opened.part(0, tooLong())).rejects.toEqual(failed);
+  });
+});
+
+describe("SP-18: an id no reader accepts is refused before anything is written (review 049 E, F)", () => {
+  const malformedRecord = expect.objectContaining({ code: "MALFORMED_RECORD" });
+  const long = "x".repeat(129);
+
+  it("vaults, teams and receivers refuse an invalid id", async () => {
+    const { w, members } = await team();
+    const alice = members.alice!;
+    await expect(createVault({ store: alice.store, oprf: w.oprf, deviceKeys: alice.localKeys, anchors: alice.localKeys, settings: { ...FAST, oprf: await w.oprf.clientSettings() } }, "")).rejects.toEqual(malformedRecord);
+    for (const id of [long, "a\0b", ""]) {
+      await expect(alice.vault.createTeam(id)).rejects.toEqual(malformedRecord);
+      await expect(alice.vault.joinTeam(id)).rejects.toEqual(malformedRecord);
+    }
+    expect(await alice.store.get({ type: "team-key-version", teamId: long, version: 1 })).toBeNull();
+    await expect(createTeamKeyReceiver("alice", long)).rejects.toEqual(malformedRecord);
+  });
+
+  it("an item, an inbox or a submission sealed with an invalid id writes nothing, and the draft can still be sealed", async () => {
+    const { aliceTeam } = await team();
+    const draft = aliceTeam.beginItem();
+    draft.addPart(new TextEncoder().encode("hello"));
+    await expect(draft.seal(long)).rejects.toEqual(malformedRecord);
+    await draft.seal("item-1");
+    expect(await aliceTeam.openItem("item-1")).toBeDefined();
+    await expect(aliceTeam.createInbox("a\0b")).rejects.toEqual(malformedRecord);
+    const { linkKey } = await aliceTeam.createInbox("inbox-1");
+    const client = await createLinkClient();
+    expect(() => client.beginSubmission(linkKey, "team-1", long)).toThrow(malformedRecord);
+    const submission = client.beginSubmission(linkKey, "team-1", "inbox-1");
+    submission.addPart(new TextEncoder().encode("hello"));
+    await expect(submission.seal(long)).rejects.toEqual(malformedRecord);
+    expect(await submission.seal("sub-1")).toBeDefined();
+  });
+
+  it("a list entry that isn't a record is a typed error, never a crash (D-23)", async () => {
+    const { w } = await team();
+    const dave = await w.account("dave");
+    dave.store.addToList({ type: "member-keys", teamId: "team-1" }, null);
+    await expect(dave.vault.joinTeam("team-1")).rejects.toEqual(malformedRecord);
   });
 });

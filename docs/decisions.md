@@ -143,7 +143,7 @@ Status: Accepted.
 
 Problem: a removed owner keeps every team key up to the removal and could keep signing grants for the current version. If removing the owner and rotating the key were two separate writes, a removal that landed without its rotation would leave the current key grantable by the removed owner.
 
-Decision: adding, removing or replacing an owner is a rotation whose new version carries the new owner list (D-19). The version record carries the new owner list and the roster of members receiving it (D-34), in one write, so an owner change is never half applied. A removed owner isn't in the owner list of any later version, so their signatures are refused for all of them. Members whose current access the removed owner signed are listed as a warning for the rotating owner; it isn't a guarantee, since access re-signed later by another owner hides the origin.
+Decision: adding, removing or replacing an owner is a rotation whose new version carries the new owner list (D-19). The version record carries the new owner list and the roster of members receiving it (D-34), in one write, so an owner change is never half applied. A removed owner isn't in the owner list of any later version, so their signatures are refused for all of them, by clients rooted at or above the removal (TH-38). Members whose current access the removed owner signed are listed as a warning for the rotating owner; it isn't a guarantee, since access re-signed later by another owner hides the origin.
 
 Consequence: one rotation per owner change. Owner changes are rare, so the cost is small. Every other access change is a rotation too (D-37).
 
@@ -165,7 +165,7 @@ Problem: in the earlier implementation, application code generated content keys,
 
 Decision: the public API offers high-level operations only: create and open items, create inboxes, submit and open submissions, and encode and decode link keys. Keys stay inside the library as opaque values. Low-level primitives aren't exported.
 
-Consequence: one correct way to encrypt content; misuse such as missing context or a reused key can't happen at call sites. Flows the API doesn't cover need a library change rather than ad hoc crypto in the application.
+Consequence: one correct way to encrypt content; misuse such as missing context or a reused key can't happen at call sites. Flows the API doesn't cover need a library change rather than ad hoc crypto in the application. "Never handles raw keys" holds for the API's results: code holding the vault can still export a team to a receiver it made itself and open the transfer (TH-39, review 049 J).
 
 ## D-16: Items carry a manifest; what parts mean is up to the integration
 
@@ -937,3 +937,17 @@ Rejected:
 - An expiry in the ticket: a new failure for a human to handle; a link already stops proving when its owner re-keys or leaves the owner list.
 
 Consequence: a join whose link never passed through the server is proven: the server can neither show a forged team to the joiner nor substitute the joiner's keys unnoticed (TH-04), and a session thief without the link can't publish a proven first join (TH-37). Integrators build invite links with `createInvite()` on the owner's client, deliver them outside their server, redirects included, and approve proven joins without the anchor code; unproven joins keep it. A link is a capability for a proven join (TH-43): its holder, or anyone it leaks to, can make one under their own account; owners still see who asks, and `invite-shared` reports reuse. A link stops proving when the owner who made it re-keys or stops being an owner: `joinTeam` refuses it (`TRUST_FAILURE`, `bad_signature`) and the owner makes a new one. `team.inviteAnchor()` stays for anchor codes and repair anchors (D-54).
+
+## D-69: The inbox record keeps its public key; the server can seal submissions
+
+Status: Accepted.
+
+Problem: the `inbox` record carries the inbox public key in clear (§4.9). Whoever reads the record, the server included, can seal a submission to the inbox under any id, or replace a genuine one where the content store allows it, without ever seeing the link; members open it like any other (review 049 A).
+
+Decision: keep the field. A submission is bound to its inbox and its id, never to a sender (TH-31): the library authenticates "sealed to this inbox", and the integration decides what a submission is attributed to.
+
+Rejected:
+- Dropping `publicKey` from the record, members recomputing it from the unwrapped secret key: the server could then learn an inbox's key only from a link it delivers or sees. But a product whose server sends the inbox link and its reminders (core features) needs the key on the server; it would have to take it from the member's client instead, with the same exposure (TH-21), and lose nothing to this attack only for links it never sees.
+- A secret carried in the link that each submission proves: the server needs it to build the links it sends, so it can prove too; a record type and a check for no gain where the server delivers links.
+
+Consequence: anyone holding the inbox public key, senders and the server alike, can submit, under any id. An integration that attributes a submission to a person (the client a request was sent to) does so on its own evidence, never the library's; keeping submission records and parts write-once in its content store stops a genuine one being replaced, against an honest store. Links the server never sees keep their confidentiality (SP-14): sealing to a key isn't reading.

@@ -121,7 +121,7 @@ Related threats: TH-21, TH-22, TH-50.
 
 Property: every ciphertext uses authenticated encryption bound to its context. Key records bind their team, item (or inbox and submission) and key version. Each part binds its index and is encrypted under its own item's (or submission's) random key; the key record lists every part's index, size and ciphertext hash (D-16, D-26). So a part can't be swapped, dropped, added, reordered or moved to another item without opening failing, and a key record moved to another id fails to open. Changing any byte makes decryption fail.
 
-Limit: this holds against the server alone. Anyone who holds a team key version, including a member removed since, can build a new key record for any item id at that version, and with the server's help it opens for every member like the real one: only the server's write-once and current-version rules keep it out (TH-50, §11).
+Limit: a submission is bound to its inbox and id, never to a sender: anyone with the inbox public key, which the `inbox` record carries in clear, can seal one under any id, so the server alone can add one, or replace a genuine one where the content store allows it (TH-31, D-69). For items and key records, this holds against the server alone. Anyone who holds a team key version, including a member removed since, can build a new key record for any item id at that version, and with the server's help it opens for every member like the real one: only the server's write-once and current-version rules keep it out (TH-50, §11).
 
 Assumptions: AS-01. Nonces are never reused under the same key.
 
@@ -145,7 +145,9 @@ Related threats: TH-02.
 
 ### SP-05: Only a current owner can change the owner list
 
-Property: each team key version carries the owner list for that version, and the versions form a hash chain (D-19). A client accepts version n only if it is signed by an owner of version n−1 and links to version n−1's record. It refuses gaps, and two different records for the same version. Once an owner is removed, their signatures are refused for every later version. Version numbers are consecutive, so no signer can choose them.
+Property: each team key version carries the owner list for that version, and the versions form a hash chain (D-19). A client accepts version n only if it is signed by an owner of version n−1 and links to version n−1's record. It refuses gaps, and two different records for the same version. Once an owner is removed, their signatures are refused for every later version by every client whose roots are at or above the removal; a client whose roots are all below it (a joiner with an invite made before the removal, a device served an older floor) can be shown a fork the removed owner signs, with the server. Version numbers are consecutive, so no signer can choose them.
+
+Limit: a fork signed by an owner removed since, served by the server to a client rooted below the removal, is accepted as the chain, as a current owner's split view is (TH-38).
 
 Assumptions: AS-01. The client starts from a trusted point (an anchor it verified, or trust on first use at first contact, TH-04).
 
@@ -154,7 +156,7 @@ Verification:
 - `test/vectors/team-key.v1.json`.
 - `formal/chain.spthy`: lemmas `owner_rule`, `no_fork_without_owner_key`, `link_wraps_the_held_key`; and the accepted attacks `attack_TH38_split_view`, `attack_037A_wrong_previous_key` (Tamarin, `npm run check:formal`, plan 027).
 
-Related threats: TH-03, TH-17.
+Related threats: TH-03, TH-17, TH-38.
 
 ### SP-07: A client never goes back to an older team state
 
@@ -193,7 +195,7 @@ Property: nothing stored (backup, device storage) allows checking a PIN guess of
 Assumptions: AS-01, AS-05. Rate limiting, with one total budget per account, is enforced by the server ([server contract](scope.md#server-contract), rule 2).
 
 Verification:
-- `test/security/pin-hardening.test.ts`: try to open a backup with the correct PIN but no evaluation, with another account's evaluation, and with a wrong key; answer an evaluation with another key, a forged or replayed proof, or an unpinned key id (refused before any wrap is written); check that the server never chooses the key id, and that an unlock stands when only its upgrade fails, reported once and not retried at each unlock.
+- `test/security/pin-hardening.test.ts`: try to open a backup with the correct PIN but no evaluation, with another account's evaluation, and with a wrong key; answer an evaluation with another key, a forged or replayed proof, or an unpinned key id (refused before any wrap is written); check that the server never chooses the key id, and that an unlock stands when only its upgrade fails, reported once and not retried at each unlock, also when the store refuses the upgrade's write (review 049 G).
 - `test/vectors/pin-key.v1.json` (including the RFC 9497 POPRF vectors).
 
 Related threats: TH-07, TH-08, TH-34, TH-51.
@@ -234,7 +236,7 @@ Limit: rotation retires the account key only. Member keys don't change, so anyon
 Assumptions: AS-01.
 
 Verification:
-- `test/security/account-rotation.test.ts`: rotate, then check that the old key opens no new account record and that every team still opens with the new key. Check that a copied bundle still opens the team until a re-key, as specified. A `secureAccount` PIN that opens the current PIN wrap is refused, also when the server splits the budget by purpose: the check draws on the share the new PIN does (§5.11).
+- `test/security/account-rotation.test.ts`: rotate, then check that the old key opens no new account record and that every team still opens with the new key; `status()` refuses a version below the one the device accepted (review 049 H). Check that a copied bundle still opens the team until a re-key, as specified. A `secureAccount` PIN that opens the current PIN wrap is refused, also when the server splits the budget by purpose: the check draws on the share the new PIN does (§5.11).
 - `test/security/secure-account.test.ts`: securing with a new phrase: the old phrase opens nothing, the new one unlocks, every team's re-key is proven and approved by `reconcile`; a new phrase that isn't the one shown is refused before anything is written.
 
 Related threats: TH-10, TH-11, TH-12, TH-20, TH-44, TH-48.
@@ -328,13 +330,15 @@ Related threats: TH-24.
 
 Property: every record is checked (types, lengths, bounds, encodings, trailing data) before any cryptographic operation. In a list, a record that fails its checks is left out and never stops the others: a `member-keys` record of the team, a member keys wrap or a device wrap of the account (D-58). The default decryption API is buffered: it either returns the full plaintext or fails with a typed error, never partial, empty or unauthenticated data, and it refuses parts larger than the integration's `maxBufferedSize` before downloading them. The streaming API is opt-in: it delivers only authenticated chunks, and an incomplete stream ends with an error so the consumer can discard what it received.
 
-Limit: a chain can't leave a version out, so a team key version that fails its checks, which an owner's session can publish at the next version, stops the team for every member (TH-25).
+Limits:
+- A chain can't leave a version out, so a team key version that fails its checks, which an owner's session can publish at the next version, stops the team for every member (TH-25).
+- The streaming API authenticates each chunk with the content key; a share link carries an item's key, so a link holder with whoever serves the ciphertext can make every chunk but the last, and the stream fails only at its end. A consumer that shows chunks as they arrive shows that content until the error (TH-23, review 049 D).
 
 Assumptions: none.
 
 Verification:
 - `test/fuzz/records.fuzz.test.ts`: generated malformed records for every parser.
-- `test/security/partial-decrypt.test.ts`: truncated streams, missing final chunks, and a part above `maxBufferedSize` (refused before download).
+- `test/security/partial-decrypt.test.ts`: truncated streams, missing final chunks, and a part above `maxBufferedSize` (refused before download); an invalid id at every writer (vault, team, receiver, item, inbox, submission) refused before anything is written, the draft still sealable; a list entry that isn't a record is `MALFORMED_RECORD`, never an untyped crash (review 049 E, F).
 - `test/security/key-substitution.test.ts`: a joiner's `member-keys` record with a bad signature is left out; every member and owner still works (D-58). Limit: an owner's session publishes a team key version with a bad signature, and every member is `unverified` (`bad_signature`).
 
 Related threats: TH-25.
@@ -399,7 +403,8 @@ Limits:
 - It proves possession of the link, not identity: whoever obtains the link (the server if it delivered or saw it, anyone it leaks to) can make a proof, under any account (TH-43). Two accounts proving with one ticket are reported (`invite-shared`), not refused; a server that withholds one of the records hides the report (TH-05).
 - A server can strip the proof: the join then reads as unproven, never as proven, and the integration treats it as any unproven join (anchor code, AS-06).
 - A server that rewrites the link on its way (a redirect with its own fragment) can show the joiner a forged team; the owner then sees the join unproven. Delivering the link outside the server, redirects included, is the integration's duty.
-- A link stops proving when its owner re-keys or leaves the owner list: the join is refused.
+- A link stops proving when its owner re-keys or leaves the owner list: the join is refused when the joiner is served the chain past that change. A server can serve it cut at the invite's anchor (TH-05): the join then goes through, and owners see it unproven (review 049 C).
+- An invite made before an owner's removal roots its joiner below the removal: with the server, the removed owner can show the joiner a fork (TH-38). After removing an owner, make new links.
 
 Assumptions: AS-01, AS-02; the link reaches the joiner on a channel the server doesn't write.
 

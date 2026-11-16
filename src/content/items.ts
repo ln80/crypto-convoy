@@ -23,7 +23,14 @@ export function newItemDraft(
 
 /** Takes ownership of `itemKey`: closing the opened item wipes it. */
 export function openedItem(ports: ContentPorts, record: Item, itemKey: Uint8Array): OpenedItem {
-  const manifest = openManifest(record, itemKey);
+  let manifest;
+  try {
+    manifest = openManifest(record, itemKey);
+  } catch (error) {
+    // It owns the key: a manifest that doesn't open wipes it (review 049 I).
+    ports.suite.wipe(itemKey);
+    throw error;
+  }
   return new OpenedItem(
     manifest,
     ports.settings.maxBufferedSize,

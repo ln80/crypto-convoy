@@ -29,8 +29,10 @@ export async function createLinkClient(options: LinkClientOptions = {}): Promise
   await ready();
   const ports = { suite: CURRENT_SUITE, clock: options.clock ?? systemClock, settings: resolveSettings(options.settings) };
   return {
-    openSharedItem: (linkKey, teamId, itemId, itemRecord) =>
-      openedItem(ports, parseItem(itemRecord, { teamId, itemId }), decodeLinkKey(linkKey)),
+    openSharedItem: (linkKey, teamId, itemId, itemRecord) => {
+      const record = parseItem(itemRecord, { teamId, itemId });
+      return openedItem(ports, record, decodeLinkKey(linkKey));
+    },
     beginSubmission: (linkKey, teamId, inboxId) => newSubmissionDraft(ports, linkKey, teamId, inboxId),
   };
 }

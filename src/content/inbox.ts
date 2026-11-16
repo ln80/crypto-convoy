@@ -18,6 +18,7 @@ import type { ContentPorts } from "./context.js";
 import { Draft } from "./draft.js";
 import { OpenedSubmission } from "./opened.js";
 import { commitContent } from "./store.js";
+import { checkId } from "../encoding/json.js";
 
 /** Creates and stores an inbox key record; returns the public key for the link's fragment (§7.4). */
 export async function storeInbox(
@@ -46,14 +47,18 @@ export type SubmissionDraft = Draft<[submissionId: string], WireRecord>;
  */
 export function newSubmissionDraft(ports: ContentPorts, linkKey: string, teamId: string, inboxId: string): SubmissionDraft {
   const { suite } = ports;
+  checkId(teamId);
+  checkId(inboxId);
   const publicKey = decodeLinkKey(linkKey);
   if (suite.isLowOrder(publicKey)) throw malformed();
   return new Draft(
     suite,
     (key, index, content) => encryptSubmissionPart(suite, key, index, content),
     (key, index, source, done) => encryptSubmissionPartStream(suite, key, index, source, done),
-    async (contentKey, manifest, submissionId) =>
-      submissionToJson(sealSubmission(suite, { teamId, inboxId, submissionId }, publicKey, contentKey, ports.clock.now(), manifest)),
+    async (contentKey, manifest, submissionId) => {
+      checkId(submissionId);
+      return submissionToJson(sealSubmission(suite, { teamId, inboxId, submissionId }, publicKey, contentKey, ports.clock.now(), manifest));
+    },
   );
 }
 

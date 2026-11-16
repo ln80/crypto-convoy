@@ -7,6 +7,7 @@ import { encodeRequest, openTransfer } from "../records/transfer.js";
 import { CURRENT_SUITE, ready } from "../suites/registry.js";
 import type { MemberBundle } from "./context.js";
 import { TeamSession } from "./session.js";
+import { checkId } from "../encoding/json.js";
 
 export interface ReceiverPorts {
   readonly store: RecordStore;
@@ -30,6 +31,8 @@ export interface TeamKeyReceiver {
 
 /** A receiver for one team's keys, in the context that will do that team's work. Loads libsodium. */
 export async function createTeamKeyReceiver(accountId: string, teamId: string): Promise<TeamKeyReceiver> {
+  checkId(accountId);
+  checkId(teamId);
   await ready();
   const suite = CURRENT_SUITE;
   const pair = suite.generateEncryptionKeyPair();
@@ -45,14 +48,25 @@ export async function createTeamKeyReceiver(accountId: string, teamId: string): 
       } finally {
         suite.wipe(pair.secretKey);
       }
-      const teamPorts = {
-        suite,
-        store: ports.store,
-        anchors: ports.anchors,
-        clock: ports.clock ?? systemClock,
-        settings: resolveSettings(ports.settings),
+      // On any failure below, the opened keys are wiped: the session never gets them (review 049 I).
+      const wipeAll = () => {
+        for (const b of opened) suite.wipe(b.signingSeed, b.encryptionSecretKey);
+        for (const b of bundles) suite.wipe(b.pairs.signing.secretKey, b.pairs.encryption.secretKey);
       };
       const bundles: MemberBundle[] = [];
+      let teamPorts;
+      try {
+        teamPorts = {
+          suite,
+          store: ports.store,
+          anchors: ports.anchors,
+          clock: ports.clock ?? systemClock,
+          settings: resolveSettings(ports.settings),
+        };
+      } catch (error) {
+        wipeAll();
+        throw error;
+      }
       try {
         for (const bundle of opened) {
           const json = await callPort(() =>
@@ -63,10 +77,14 @@ export async function createTeamKeyReceiver(accountId: string, teamId: string): 
           const matches =
             suite.equal(pairs.signing.publicKey, published.signingPublicKey) &&
             suite.equal(pairs.encryption.publicKey, published.encryptionPublicKey);
-          if (!matches) throw trustFailure("key_mismatch");
+          if (!matches) {
+            suite.wipe(pairs.signing.secretKey, pairs.encryption.secretKey);
+            throw trustFailure("key_mismatch");
+          }
           bundles.push({ memberKeysVersion: bundle.memberKeysVersion, published, pairs, floor: bundle.floor });
         }
       } catch (error) {
+        wipeAll();
         if (isConvoyError(error, "TRUST_FAILURE")) return TeamSession.failed(teamPorts, accountId, teamId, error);
         throw error;
       }

@@ -47,6 +47,16 @@ describe("SP-11: the account key can be rotated", () => {
     await (await w.device("alice")).vault.recover(laptop.recoveryPhrase, "1234");
   });
 
+  it("status() never reports a version below the one this device accepted: a server answering lower is a rollback (§4.1, review 049 H)", async () => {
+    const w = world();
+    const laptop = await w.account("alice");
+    await laptop.vault.rotate({ phrase: laptop.recoveryPhrase, newPin: "1234" });
+    laptop.store.accountVersion(null);
+    await expect(laptop.vault.status()).rejects.toEqual(trust("rollback"));
+    laptop.store.accountVersion(1);
+    await expect(laptop.vault.status()).rejects.toEqual(trust("rollback"));
+  });
+
   it("SP-25: refuses a rotation without the phrase; with it, recovery stays set up (D-41)", async () => {
     const w = world();
     const laptop = await w.account("alice");

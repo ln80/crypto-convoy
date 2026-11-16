@@ -65,18 +65,28 @@ export function sealTransfer(
 export function openTransfer(suite: Suite, receiver: KeyPair, ctx: TransferContext, transfer: string): TransferBundle[] {
   const sealed = body(transfer);
   const payload = open(suite, receiver, "team-keys-transfer", context(ctx), sealed);
+  // Every secret read so far, wiped if a later check fails (review 049 I).
+  const secrets: Uint8Array[] = [];
   try {
     const reader = new Reader(payload);
     const bundles = reader.list(
       (r) => {
         // Each entry carries the bundle's anchor floor (§3.8 step 2, D-66).
-        return { memberKeysVersion: r.u32(), signingSeed: r.bytes(), encryptionSecretKey: r.bytes(), floor: readFloor(r) };
+        const memberKeysVersion = r.u32();
+        const signingSeed = r.bytes();
+        secrets.push(signingSeed);
+        const encryptionSecretKey = r.bytes();
+        secrets.push(encryptionSecretKey);
+        return { memberKeysVersion, signingSeed, encryptionSecretKey, floor: readFloor(r) };
       },
       MAX_BUNDLES,
     );
     reader.end();
     checkBundles(bundles);
     return bundles;
+  } catch (error) {
+    suite.wipe(...secrets);
+    throw error;
   } finally {
     suite.wipe(payload);
   }

@@ -78,7 +78,7 @@ Store the record's JSON as the library sent it. Refuse a record whose identity f
 
 Each operation in a batch names a different key: a batch never touches one key twice.
 
-The client reports a refused condition by throwing the library's `StoreConflictError`. Anything else it throws becomes `STORE_ERROR`. Defence in depth (rule 8): also check that the signer of a new team key version is the caller and holds the matching role in your product. Don't check the owners it lists: a co-owner demoted in your product stays listed until an owner change, and refusing would block every rotation, `reconcile` included.
+The client reports a refused condition by throwing the library's `StoreConflictError`. Anything else it throws becomes `STORE_ERROR`, with your error as its `cause`: if your errors carry request bodies, don't log that cause, since it may hold record contents (rule 6 of the library, review 049 J). Defence in depth (rule 8): also check that the signer of a new team key version is the caller and holds the matching role in your product. Don't check the owners it lists: a co-owner demoted in your product stays listed until an owner change, and refusing would block every rotation, `reconcile` included.
 
 ### Archived records
 
@@ -123,7 +123,8 @@ The library produces content and takes it back; the integration stores and serve
 - **Submissions:** the same draft flow on the sender's side; sealing returns the `submission` record, which you store with its parts.
 - **Inbox links:** build an inbox's link from the `linkKey` that `createInbox` or `replaceInbox` returns, and later from `inboxLinkKey(inboxId)`, which checks the stored `inbox` record first (D-67). Never take the key from your server's own copy or response: it would choose the key (TH-21). If `inboxLinkKey` fails, show the error: never fall back to a key or link from your server. A former member with your server can still serve a record with a key pair of their own (TH-50): keep the write-once and current-version rules for `inbox` records.
 - **Reading:** open the record, then give each part's ciphertext when it is needed, buffered or streamed.
-- **Recommended rules for your content storage:** write-once parts and submissions; an item isn't shown until its `item` record exists; parts of drafts never sealed are deleted after a while (they open with no key).
+- **Submissions have no author:** anyone with the inbox public key can seal one, your server included, since the `inbox` record carries it (TH-31, D-69). Attribute a submission to a person (the client a request went to) only on your own evidence, never on the library's word.
+- **Recommended rules for your content storage:** write-once parts and submissions (this keeps a genuine submission from being replaced); an item isn't shown until its `item` record exists; parts of drafts never sealed are deleted after a while (they open with no key).
 - **File checks and deduplication** (type, size, content sniffing) run on the plaintext before encryption, in your code. To send your server a reference for a part, use `partRef`, never a plain hash of the content (D-28, TH-40).
 
 ## Invites and team administration
@@ -133,6 +134,7 @@ The library produces content and takes it back; the integration stores and serve
   - **"Outside your server" includes every redirect your server answers** on the link's way to `joinTeam`: a `Location` header with a fragment replaces the link's, so a server that can't read the fragment can still write it. Take the fragment on the page where the link lands, and join there or keep it on that origin; never put it in a URL your server redirects. The same holds for repair anchors and inbox links.
   - **The link lets its holder make a proven join** (TH-43): keep it out of your server, logs and stored outboxes; let only the invited person's signed-in account use the invite page. Approval stays the owner's (D-31), and the overview's `invite-shared` warning names a link that proved more than one account.
   - A link stops proving once the owner who made it re-keys or stops being an owner: the join is then refused, and the owner makes a new link.
+  - After removing an owner, make new links and retire older ones in your product: a joiner using a link made before the removal starts below it, where the removed owner, with your server, can show a fork (TH-38).
 - **An unproven join** (no invite, a link your server delivered, or a proof your server stripped) trusts what your server shows: the chain the joiner verifies, unless the anchor travelled outside it, and the keys the owner approves. Close the team's side with an **anchor code**, compared during the out-of-band check the approval already needs (AS-06):
   - after the join, the joiner's client and the owner's each show the code of their own `team.inviteAnchor()`: the first 10 bytes of SHA-256 over the anchor string's UTF-8, in base32 (RFC 4648, no padding), 16 characters shown in four groups of four;
   - the joiner reads theirs to the owner by voice, video or another channel the server doesn't carry; equal codes mean both hold the same chain up to the same version. If a rotation happened in between, both refresh and compare again;
