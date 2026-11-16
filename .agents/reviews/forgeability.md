@@ -41,7 +41,7 @@ Actors: A1 data thief, A2 server, A3 network, A4 removed member, A5 member, A6 o
 | `item` record (member) | A member; A2 swaps or moves; **any holder of an older team key version (A4, A5) with A2: a new or replacing record at that version** | AEAD under the team key of the version the record names, ids from the caller, manifest bound; write-once and "current version" only at the server (§11) | `DECRYPTION_FAILED`, `TRUST_FAILURE`; a record at an older version opens like any other (review 006 A) | §4.7, §7.2, §11 |
 | Item parts, submission parts | The integration's storage; A2 | Size and hash in the manifest, then the stream | Missing or changed: `DECRYPTION_FAILED` | §4.8, §7.2 |
 | `inbox` record | A member; A2 | AEAD under the team key; public key recomputed | `key_mismatch` | §4.9 |
-| `submission` | Anyone with the inbox link (A10); A2 | Seal to the inbox key; the sender is anonymous (TH-31) | `DECRYPTION_FAILED` | §4.10 |
+| `submission` | Anyone with the inbox link (A10); **A2 alone, from the `inbox` record's clear `publicKey`, for any id, a genuine one replaced included (049-A)** | Seal to the inbox key; the sender is anonymous (TH-31) | `DECRYPTION_FAILED` | §4.10 |
 | `createdAt`, `createdBy` | The writer (A5) | Authenticated against the server only | Never used for a decision (TH-15, TH-35) | §1, §4.7 |
 
 ## Outside the team (links)
