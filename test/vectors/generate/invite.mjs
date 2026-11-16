@@ -9,7 +9,10 @@ const owners = [owner, otherOwner].map((o) => ({ accountId: o.accountId, signing
 
 const inviteSeed = fixed("invite seed", 32);
 const invite = sodium.crypto_sign_seed_keypair(inviteSeed);
-const ticketMessage = encode([label("invite-ticket"), ["string", teamId], ["bytes", hex(invite.publicKey)]]);
+// An unbound ticket (optional invitee absent), and one bound to dana's account (D-68, review 052 B).
+const ticketMessage = encode([label("invite-ticket"), ["string", teamId], ["bytes", hex(invite.publicKey)], ["u8", 0]]);
+const boundTicketMessage = encode([label("invite-ticket"), ["string", teamId], ["bytes", hex(invite.publicKey)], ["u8", 1], ["string", "dana"]]);
+const boundTicket = sodium.crypto_sign_detached(boundTicketMessage, owner.signingSecretKey);
 const ticketSignature = sodium.crypto_sign_detached(ticketMessage, owner.signingSecretKey);
 const memberTicket = sodium.crypto_sign_detached(ticketMessage, member.signingSecretKey);
 const anchor = { version: 3, hash: fixed("invite anchor hash", 32) };
@@ -59,7 +62,9 @@ const withInvite = (j, inviteField) => ({ ...j.record, invite: inviteField });
 const field = (proof, ticket = ticketSignature) => ({ publicKey: b64u(invite.publicKey), ticketSignature: b64u(ticket), signature: b64u(proof) });
 
 const records = [
-  { name: "proven join", record: withInvite(dana, field(dana.proof)), proofMessage: hex(dana.proofMessage), issuer: owner.accountId },
+  { name: "proven join", record: withInvite(dana, field(dana.proof)), proofMessage: hex(dana.proofMessage), issuer: owner.accountId, bound: false },
+  { name: "proven join, ticket bound to this account", record: withInvite(dana, field(dana.proof, boundTicket)), issuer: owner.accountId, bound: true },
+  { name: "ticket bound to another account", record: withInvite(erin, field(erin.proof, boundTicket)), issuer: null },
   { name: "no invite field", record: dana.record, issuer: null },
   { name: "proof copied onto another account's keys", record: withInvite(erin, field(dana.proof)), issuer: null },
   { name: "ticket signed by a member who isn't an owner", record: withInvite(dana, field(dana.proof, memberTicket)), issuer: null },
@@ -90,6 +95,9 @@ writeVectors("invite.v1.json", {
     publicKey: hex(invite.publicKey),
     ticketMessage: hex(ticketMessage),
     ticketSignature: hex(ticketSignature),
+    boundTo: "dana",
+    boundTicketMessage: hex(boundTicketMessage),
+    boundTicketSignature: hex(boundTicket),
     value,
   },
   records,

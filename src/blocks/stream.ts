@@ -74,6 +74,7 @@ export async function* streamEncryptChunks(
 
 /** Pulls chunks in order and enforces the chunk rules of §3.4. */
 class ChunkReader {
+  #pieces = 0;
   readonly #ad: Uint8Array;
   readonly #suite: Suite;
   readonly #key: Uint8Array;
@@ -104,6 +105,9 @@ class ChunkReader {
     const { message, final } = this.#pull.pull(piece, this.#ad);
     if (final !== last) throw decryptionFailed(); // early FINAL, or the data ends without one
     if (!final && message.length !== this.#suite.sizes.streamChunk) throw decryptionFailed();
+    // One encoding per plaintext: an empty FINAL only as the whole stream, never after a full chunk (§3.4, review 052 D).
+    if (final && message.length === 0 && this.#pieces > 0) throw decryptionFailed();
+    this.#pieces++;
     this.#done = final;
     return message;
   }

@@ -258,13 +258,13 @@ Disposition: accepted in v1. Every record names its algorithm suite (SP-17), so 
 
 ### TH-38: Split view
 
-Actor: a malicious or stolen owner key (A6) together with a malicious server (A2); or an owner removed since (A4, who keeps their signing key, AS-07), against clients whose roots are all below the removal.
+Actor: a malicious or stolen owner key (A6) together with a malicious server (A2); or an owner removed since (A4, who keeps their signing key, AS-07), against clients whose roots are all below the removal; or the server alone, when two honest owners each write the next version from the same chain (review 052 F).
 
 Attack: the owner key signs two different records for the same version, and the server shows each to a different group of members. Each group sees a valid chain. A removed owner signs a fork from the version they last owned; a client rooted below the removal (a joiner with an invite made before it, a device served an older floor) can't tell it from the real chain, opens it `ready`, and writes under a key the removed owner holds (review 049 B).
 
 Impact: members are silently split; each group may admit members or rotate without the other knowing.
 
-Disposition: accepted (SP-05 Limit). It needs an owner key and the server together, since an honest server stores one record per version, and members on different branches can't open each other's new items, so the split surfaces as failures. A full fix needs key transparency, which is out of v1.
+Disposition: accepted (SP-05 Limit). It needs an owner key and the server together, or two owners writing the same version, each from a chain the server served (one owner's removal is then undone for every client not rooted at it, and only that owner's devices see `chain_conflict`), since an honest server stores one record per version, and members on different branches can't open each other's new items, so the split surfaces as failures. A full fix needs key transparency, which is out of v1.
 
 ### TH-40: The server confirms a stored file from its reference
 
@@ -476,7 +476,7 @@ Attack: publishes member keys under the victim's account in a team: a join befor
 
 Impact: the attacker reads the team from that rotation on.
 
-Disposition: partly mitigated: only a re-key signed by the member's recovery key is proven, which a session can't produce (SP-23); approvals hold for exactly the reviewed keys, and `reconcile` never approves an unproven one (SP-12, SP-22); keys the member's vault didn't make can't block it (D-43, TH-47), and are reported for the teams where the vault holds keys; `secureAccount` with the product's `teamIds` reports a listed team where it holds none (D-60). Accepted: keys published, or a team created, under the account where the vault holds no keys go unreported, since a session acts as the user in the product (review 030 C); an owner who approves an unproven request without the out-of-band check (AS-06). A first join proven by an invite needs the link, which a session thief doesn't see where the owner delivers it outside the product (SP-24, D-68).
+Disposition: partly mitigated: only a re-key signed by the member's recovery key is proven, which a session can't produce (SP-23); approvals hold for exactly the reviewed keys, and `reconcile` never approves an unproven one (SP-12, SP-22); keys the member's vault didn't make can't block it (D-43, TH-47), and are reported for the teams where the vault holds keys; `secureAccount` with the product's `teamIds` reports a listed team where it holds none (D-60). Accepted: keys published, or a team created, under the account where the vault holds no keys go unreported, since a session acts as the user in the product (review 030 C); an owner who approves an unproven request without the out-of-band check (AS-06). A first join proven by an invite needs the link, which a session thief doesn't see where the owner delivers it outside the product (SP-24, D-68); an invite bound to the invitee's account proves nothing for another, while an unbound one proves for whoever holds it, an earlier invitee included (review 052 B). An owner never approves keys of its own account its session doesn't hold, in any rotation (D-47, review 052 A).
 
 ### TH-46: Session thief corrupts private team records
 
@@ -652,10 +652,10 @@ Disposition: not applicable in v1. Who receives a version is the roster signed i
 
 ### TH-43: An invite link leaks
 
-Actor: the integration's server or mail provider (A2), a session thief who can see the invite in the product (A11), a data thief reading a stored outbox or logs (A1).
+Actor: the integration's server or mail provider (A2), a session thief who can see the invite in the product (A11), a data thief reading a stored outbox or logs (A1), and anyone who received the link legitimately: an earlier invitee, a member removed since (A4, A5).
 
 Attack: uses the invite seed in the link to publish keys with a valid invite proof, under the invitee's account (with the session or the server) or under an account of its own.
 
 Impact: the owner sees a proven join that isn't the invitee's, and may approve it without the out-of-band check.
 
-Disposition: accepted (D-68): the link is the capability, as for share links (TH-23); a link the server delivered or saw proves nothing. Approval stays human (D-31), the overview names the account and the owner who made the link, and a ticket that proves more than one account is reported (`invite-shared`, SP-24). Keeping links out of the server, its logs and stored outboxes, and gating the invite page on the invited person's sign-in, are integration duties ([integration guide](integration.md#invites-and-team-administration)).
+Disposition: accepted for unbound invites (D-68): the link is the capability, as for share links (TH-23), and stays one until its issuer re-keys or leaves the owner list; a link the server delivered or saw proves nothing. An invite bound to the invitee's account proves for that account alone (review 052 B). Approval stays human (D-31), the overview names the account and the owner who made the link, and a ticket that proves more than one account is reported (`invite-shared`, SP-24). Keeping links out of the server, its logs and stored outboxes, and gating the invite page on the invited person's sign-in, are integration duties ([integration guide](integration.md#invites-and-team-administration)).

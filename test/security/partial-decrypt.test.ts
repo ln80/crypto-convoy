@@ -153,6 +153,21 @@ describe("SP-18: the buffered API refuses oversized parts before downloading", (
   });
 });
 
+describe("SP-18: one encoding per stream (review 052 D)", () => {
+  it("an empty FINAL after a full chunk is refused, buffered and streamed", async () => {
+    const full = new Uint8Array(CHUNK).fill(7);
+    const ciphertext = craft([[full, sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE], [new Uint8Array(0), sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL]]);
+    expect(() => streamDecrypt(cc1, key, "item-part", context, ciphertext)).toThrow(failed);
+    const hash = cc1.hash(ciphertext);
+    async function* source() {
+      yield ciphertext;
+    }
+    await expect(async () => {
+      for await (const _ of streamDecryptChunks(cc1, key, "item-part", context, source(), { size: ciphertext.length, hash })) void _;
+    }).rejects.toEqual(failed);
+  });
+});
+
 describe("SP-18: an id no reader accepts is refused before anything is written (review 049 E, F)", () => {
   const malformedRecord = expect.objectContaining({ code: "MALFORMED_RECORD" });
   const long = "x".repeat(129);
@@ -186,10 +201,27 @@ describe("SP-18: an id no reader accepts is refused before anything is written (
     expect(await submission.seal("sub-1")).toBeDefined();
   });
 
-  it("a list entry that isn't a record is a typed error, never a crash (D-23)", async () => {
+  it("a list entry that isn't a record is left out: never a crash, never a block (D-23, D-58)", async () => {
     const { w } = await team();
     const dave = await w.account("dave");
     dave.store.addToList({ type: "member-keys", teamId: "team-1" }, null);
-    await expect(dave.vault.joinTeam("team-1")).rejects.toEqual(malformedRecord);
+    await dave.vault.joinTeam("team-1");
+    expect(await dave.store.get({ type: "member-keys", teamId: "team-1", accountId: "dave", memberKeysVersion: 1 })).not.toBeNull();
+  });
+
+  it("a record listed far above an account's consecutive versions is left out and blocks nothing (review 052 C)", async () => {
+    const { w, members, aliceTeam } = await team("bob");
+    const bob = members.bob!;
+    const squat = { ...(await bob.store.get({ type: "member-keys", teamId: "team-1", accountId: "bob", memberKeysVersion: 1 }) as object), memberKeysVersion: 2 ** 32 - 1 };
+    bob.store.addToList({ type: "member-keys", teamId: "team-1" }, squat);
+    members.alice!.store.addToList({ type: "member-keys", teamId: "team-1" }, squat);
+    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
+    expect(await bob.store.get({ type: "member-keys", teamId: "team-1", accountId: "bob", memberKeysVersion: 2 })).not.toBeNull();
+    const request = (await aliceTeam.owner().overview(["alice", "bob"])).accounts.find((a) => a.accountId === "bob")!;
+    expect(request.keys?.memberKeysVersion).toBe(2);
+    // The same squat before a join blocks nothing either.
+    const dave = await w.account("dave");
+    dave.store.addToList({ type: "member-keys", teamId: "team-1" }, { ...squat, accountId: "dave" });
+    await dave.vault.joinTeam("team-1");
   });
 });

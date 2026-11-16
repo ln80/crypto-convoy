@@ -13,8 +13,18 @@ import { loadVectors, tohex, unhex } from "../support/vectors.js";
 interface Invites {
   teamId: string;
   owners: { accountId: string; signingPublicKey: string }[];
-  invite: { anchor: { version: number; hash: string }; seed: string; publicKey: string; ticketMessage: string; ticketSignature: string; value: string };
-  records: { name: string; record: { accountId: string } & Record<string, unknown>; issuer: string | null }[];
+  invite: {
+    anchor: { version: number; hash: string };
+    seed: string;
+    publicKey: string;
+    ticketMessage: string;
+    ticketSignature: string;
+    boundTo: string;
+    boundTicketMessage: string;
+    boundTicketSignature: string;
+    value: string;
+  };
+  records: { name: string; record: { accountId: string } & Record<string, unknown>; issuer: string | null; bound?: boolean }[];
   refused: { name: string; value: string; error: string }[];
 }
 
@@ -45,11 +55,14 @@ describe("invite.v1", () => {
     const owner = cc1.signingKeyPair(seed);
     expect(tohex(owner.publicKey)).toBe(tohex(owners[0]!.signingPublicKey));
     expect(tohex(signTicket(cc1, owner.secretKey, vectors.teamId, unhex(invite.publicKey)))).toBe(invite.ticketSignature);
+    expect(tohex(signTicket(cc1, owner.secretKey, vectors.teamId, unhex(invite.publicKey), invite.boundTo))).toBe(invite.boundTicketSignature);
   });
 
-  it.each(vectors.records)("record: $name", ({ record, issuer }) => {
+  it.each(vectors.records)("record: $name", ({ record, issuer, bound }) => {
     const parsed = parseMemberKeys(record, { teamId: vectors.teamId, accountId: record.accountId });
-    expect(inviteIssuer(parsed, owners) ?? null).toBe(issuer);
+    const found = inviteIssuer(parsed, owners);
+    expect(found?.issuer ?? null).toBe(issuer);
+    if (bound !== undefined) expect(found?.bound).toBe(bound);
     expect(memberKeysToJson(parsed)).toEqual(record);
   });
 

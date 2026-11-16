@@ -35,6 +35,8 @@ export interface AccountOverview {
   readonly proof?: ProofKind;
   /** For an `invite` proof: the owner who made the invite (§6.9). */
   readonly inviteIssuer?: string;
+  /** For an `invite` proof: whether the invite named this account; an unbound one proves only possession of the link (D-68). */
+  readonly inviteBound?: boolean;
   readonly isOwner: boolean;
   /** Whether the integration listed the account as active. */
   readonly active: boolean;
@@ -95,11 +97,11 @@ function heldKeys(snapshot: MembershipSnapshot, accountId: string): MemberKeys |
   return held && snapshot.keys.get(accountId)?.find((k) => k.memberKeysVersion === held.memberKeysVersion);
 }
 
-function proofOf(snapshot: MembershipSnapshot, newest: MemberKeys, status: AccountStatus): { proof: ProofKind; inviteIssuer?: string } {
+function proofOf(snapshot: MembershipSnapshot, newest: MemberKeys, status: AccountStatus): { proof: ProofKind; inviteIssuer?: string; inviteBound?: boolean } {
   // An invite proves only a first join: an account that holds no version yet (§4.2, SP-24).
   if (status === "awaiting-approval") {
-    const issuer = inviteIssuer(newest, snapshot.ownerKeys);
-    return issuer ? { proof: "invite", inviteIssuer: issuer } : { proof: "none" };
+    const invite = inviteIssuer(newest, snapshot.ownerKeys);
+    return invite ? { proof: "invite", inviteIssuer: invite.issuer, inviteBound: invite.bound } : { proof: "none" };
   }
   const held = heldKeys(snapshot, newest.accountId);
   // Recovery proves a re-key only against the recovery key of the keys held now (§4.2).
@@ -148,7 +150,10 @@ export function overviewOf(snapshot: MembershipSnapshot): TeamOverview {
   if (snapshot.owners.length === 1) warnings.push({ code: "single-owner", accountIds: [...snapshot.owners], action: "setOwners" });
   const waiting = of((a) => a.active && (a.status === "awaiting-approval" || a.status === "outdated"));
   if (waiting.length > 0) warnings.push({ code: "members-awaiting-approval", accountIds: waiting, action: "approve" });
-  const rekeys = of((a) => a.active && a.status === "rekey-awaiting-approval");
+  // The caller's own new keys are offered only when its session holds them (D-47, review 052 A).
+  const rekeys = of(
+    (a) => a.active && a.status === "rekey-awaiting-approval" && (a.accountId !== snapshot.self || snapshot.selfHeld.has(a.keys!.memberKeysVersion)),
+  );
   if (rekeys.length > 0) warnings.push({ code: "rekeys-awaiting-approval", accountIds: rekeys, action: "approve" });
   const inactive = of((a) => !a.active && a.status !== "no-keys" && snapshot.holders.some((h) => h.accountId === a.accountId));
   if (inactive.length > 0) warnings.push({ code: "rotation-needed", accountIds: inactive, action: "reconcile" });

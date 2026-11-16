@@ -3,6 +3,7 @@
 import { toBase64url } from "../encoding/base64url.js";
 import { ConvoyError, isConvoyError, malformed, trustFailure } from "../errors.js";
 import { callPort } from "../ports.js";
+import { checkId } from "../encoding/json.js";
 import { encodeInvite } from "../encoding/link.js";
 import { keysHash, parseListedMemberKeys, signTicket, type MemberKeys } from "../records/member-keys.js";
 import type { Holder } from "./access.js";
@@ -73,13 +74,15 @@ export class TeamOwner {
    * Nothing is stored. The value is a secret: whoever holds it can make a proven join (TH-43).
    * Throws `NOT_GRANTED`, `NOT_AN_OWNER`.
    */
-  createInvite(): string {
+  createInvite(options: { accountId?: string } = {}): string {
+    // Bound to the invitee's account, the proof counts for that account alone (review 052 B).
+    if (options.accountId !== undefined) checkId(options.accountId);
     const signer = this.#core.ownerSigner();
     const { suite } = this.#core.ports;
     const seed = suite.generateSigningSeed();
     const pair = suite.signingKeyPair(seed);
     try {
-      const ticketSignature = signTicket(suite, signer.secretKey, this.#core.teamId, pair.publicKey);
+      const ticketSignature = signTicket(suite, signer.secretKey, this.#core.teamId, pair.publicKey, options.accountId);
       return encodeInvite({ anchor: { version: this.#core.current().version, hash: this.#core.currentHash() }, seed, ticketSignature });
     } finally {
       suite.wipe(seed, pair.secretKey);
@@ -169,6 +172,13 @@ export class TeamOwner {
     if (!done) return report({ ...plan, approveRekeys: [] }, false, undefined);
     const approveRekeys = plan.approveRekeys.filter((h) => !done.dropped.includes(h.accountId));
     return report({ ...plan, approveRekeys }, false, done.version);
+  }
+
+  /** Whether a bundle this session holds has exactly these keys (§4.3, D-47). */
+  #holdsOwn(keys: MemberKeys): boolean {
+    const { suite } = this.#core.ports;
+    const hash = keysHash(suite, keys);
+    return this.#core.ownKeys().some((own) => own.memberKeysVersion === keys.memberKeysVersion && suite.equal(keysHash(suite, own), hash));
   }
 
   #holders(): Promise<Holder[]> {
@@ -272,7 +282,12 @@ export class TeamOwner {
     const dropped: string[] = [];
     for (const handle of options.approve ?? []) {
       try {
-        approved.push(await this.#reviewedKeys(handle));
+        const keys = await this.#reviewedKeys(handle);
+        // The caller's own keys are approved only when this session holds them (D-47), in every
+        // rotation, not only in reconcile: keys someone published under the caller's account would
+        // take its owner key and its access (review 052 A).
+        if (keys.accountId === this.#core.accountId && !this.#holdsOwn(keys)) throw trustFailure("key_mismatch");
+        approved.push(keys);
       } catch (error) {
         if (!dropStale || !isConvoyError(error, "STALE_VERSION")) throw error;
         dropped.push(handle.accountId);

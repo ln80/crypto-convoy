@@ -100,6 +100,30 @@ describe("SP-04: team keys go only to owner-approved member keys", () => {
   });
 });
 
+describe("SP-12: an owner never approves keys of its own account that its session doesn't hold (D-47, review 052 A)", () => {
+  it("keys someone published under the owner's account are never offered or approved, by approve, rotate or setOwners", async () => {
+    const { members, aliceTeam } = await team("bob");
+    await members.alice!.store.commit([{ op: "create", key: { type: "member-keys", teamId: "team-1", accountId: "alice", memberKeysVersion: 2 }, record: forgeMemberKeys("alice", 2, strangerKeys()) }]);
+    const overview = await aliceTeam.owner().overview(["alice", "bob"]);
+    expect(overview.warnings.find((w) => w.code === "rekeys-awaiting-approval")?.accountIds ?? []).not.toContain("alice");
+    const forged = await keysHandle(aliceTeam, "alice", 2);
+    await expect(aliceTeam.owner().approve([forged])).rejects.toEqual(trust("key_mismatch"));
+    await expect(aliceTeam.owner().rotate({ keep: ["alice", "bob"], approve: [forged] })).rejects.toEqual(trust("key_mismatch"));
+    await expect(aliceTeam.owner().setOwners(["alice"], { approve: [forged] })).rejects.toEqual(trust("key_mismatch"));
+    // Nothing was written: alice still owns the team with her own keys.
+    expect((await members.alice!.vault.openTeam("team-1")).state).toBe("ready");
+  });
+
+  it("the owner's own re-key, made by its vault, is still approved", async () => {
+    const { members } = await team("bob");
+    const alice = members.alice!;
+    await alice.vault.rekey("team-1", { phrase: alice.recoveryPhrase });
+    const session = await alice.vault.openTeam("team-1");
+    await session.owner().approve([await keysHandle(session, "alice", 2)]);
+    expect((await alice.vault.openTeam("team-1")).state).toBe("ready");
+  });
+});
+
 describe("SP-12: an approval holds for exactly the keys reviewed, by keys hash (D-55, review 013 A)", () => {
   const perAccount = (accountId: string) => ({ type: "member-keys", accountId });
   const noVersion3 = async (store: { get: (k: never) => Promise<unknown> }) =>

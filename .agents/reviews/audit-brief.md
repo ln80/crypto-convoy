@@ -19,6 +19,8 @@ Ranked by what a flaw would cost and how little it was checked. Each names the r
 
 ### 1. The `cc1` suite and libsodium use (highest)
 
+Review 052 read it line by line with edge-case tests (no attack found). Left: whether `crypto_pwhash` at the 1 GiB bound can throw an allocation error in a browser's WebAssembly heap that escapes as an untyped error (D-23).
+
 `src/suites/cc1/` (`sodium.ts`, `small-order.ts`) and `src/blocks/`: strict Ed25519 verification, the low-order point lists, the POPRF and its DLEQ proof (§5.1), sealed boxes with context (§3.2), `wrap` (§3.1), randomness, key wiping. Every review that touched it read only through its interface; none read it line by line (reviews 013, 016, 019, 022, 025 and 037 list it under "not checked"). The vectors pin outputs, not edge cases: no Wycheproof-style suite runs against it.
 
 ### 2. Parsers, canonical encoding and the validation order

@@ -139,7 +139,7 @@ Two rules every implementation must apply identically, because the team key chai
   4. `R` (the first 32 bytes) is not in the **small-order list** below.
 
   Some libraries (for example Go's `crypto/ed25519`) don't make all these checks by default; they must be added. The same public key check applies to every signing public key a record carries (`MALFORMED_RECORD` otherwise).
-- **No low-order X25519 keys:** a published encryption public key or inbox public key in the **low-order list** below is refused (`MALFORMED_RECORD`). Sealing to one would give a shared secret known to anyone; libsodium already refuses it, and other implementations must too.
+- **No low-order X25519 keys:** a published encryption public key or inbox public key in the **low-order list** below is refused (`MALFORMED_RECORD`). Non-canonical encodings (u ≥ p) are accepted, as libsodium does; they are pinned by the keys hash and signed, so none can be swapped for another (review 052 D). Sealing to one would give a shared secret known to anyone; libsodium already refuses it, and other implementations must too.
 
 Both lists are compared with bit 255 (the top bit of the last byte) cleared, so each entry also covers its variant with that bit set. Values in hexadecimal, as encoded (little-endian):
 
@@ -222,6 +222,7 @@ The reader pulls chunks of 4 MiB + 17 bytes and fails with `DECRYPTION_FAILED` i
 - a chunk fails to authenticate;
 - a `FINAL` tag appears before the end;
 - the data ends without a `FINAL` tag;
+- an empty `FINAL` chunk follows a full one: a plaintext has one encoding (step 3, review 052 D);
 - a non-final chunk is short;
 - any tag other than `MESSAGE` or `FINAL` appears.
 
@@ -236,7 +237,7 @@ Every value the library puts in a link starts with a one-character **format vers
 - `encodeLinkKey(32 bytes)` = `"1"` followed by the key in base64url without padding (44 characters). Used for item keys (§7.3) and inbox public keys (§7.4).
 - `decodeLinkKey` accepts only `"1"` followed by input that decodes to exactly 32 bytes, and for an inbox public key, not a low-order point (§2); anything else is `MALFORMED_RECORD`.
 - `encodeAnchor(version, recordHash)` = `"1"` followed by `enc(u32 version, bytes recordHash)` in base64url without padding. An **anchor** lets a client start from a chain position it received outside the server: an owner's repair anchor (§6.8), or the one an invite carries. `decodeAnchor` accepts only `"1"` followed by exactly that encoding, with a 32-byte hash and a version ≥ 1.
-- `encodeInvite(version, recordHash, inviteSeed, ticketSignature)` = `"1"` followed by `enc(u32 version, bytes recordHash, bytes inviteSeed, bytes ticketSignature)` in base64url without padding (about 200 characters): an **invite** (§6.4, D-68), the current version's anchor, a 32-byte invite seed and the 64-byte signature of the invite's ticket. `ticketSignature = sign(ownerSigningKey, "invite-ticket", teamId, bytes invitePublicKey)`, where the invite key pair is the Ed25519 key pair of the seed. `decodeInvite` accepts only `"1"` followed by exactly that encoding, with those lengths and a version ≥ 1. The seed is a secret: it lets its holder make an invite proof (TH-43).
+- `encodeInvite(version, recordHash, inviteSeed, ticketSignature)` = `"1"` followed by `enc(u32 version, bytes recordHash, bytes inviteSeed, bytes ticketSignature)` in base64url without padding (about 200 characters): an **invite** (§6.4, D-68), the current version's anchor, a 32-byte invite seed and the 64-byte signature of the invite's ticket. `ticketSignature = sign(ownerSigningKey, "invite-ticket", teamId, bytes invitePublicKey, optional<string> invitee)`, where the invite key pair is the Ed25519 key pair of the seed and `invitee` is the account the invite is for, when the owner names one (review 052 B); the invite value doesn't carry it: the joiner's own account is checked against it. `decodeInvite` accepts only `"1"` followed by exactly that encoding, with those lengths and a version ≥ 1. The seed is a secret: it lets its holder make an invite proof (TH-43).
 
 A reader is told which kind it reads. Anchors and invites have their own lengths, so neither is accepted as the other or as a key; item keys, inbox public keys and transfer requests (§3.8) share one layout, and only the caller tells them apart. Any other prefix is `UNSUPPORTED_VERSION`; anything else that doesn't decode is `MALFORMED_RECORD`.
 
@@ -354,9 +355,9 @@ The proof on a join (D-68): `invite.publicKey` is the invite public key (§3.5),
 Reader checks:
 - `encryptionPublicKey` is not a low-order point; `signingPublicKey` and `recoveryPublicKey` are valid Ed25519 public keys (§2); the signature verifies with `signingPublicKey` (proof that the keys belong to the same holder). It proves nothing about who the member is; that comes from an owner's approval (§4.5, §4.6).
 - `recoverySignature`, if present, is checked against the `recoveryPublicKey` of the keys the account **holds** at the current version (its roster entry, §6.1). Only then is the re-key **proven** (§6.8, SP-23). A signature by another recovery key, including the one this record carries, proves nothing.
-- `invite`, if present, has a valid Ed25519 `publicKey` (§2), like every signing key a record carries, and signatures of 64 bytes, else the record is malformed. It is an **invite proof** only for an account that holds no version yet (its first join, `awaiting-approval`, §6.9), when `invite.ticketSignature` verifies with the `signingPublicKey` of an owner in the current version's owner list (§4.5) over `("invite-ticket", teamId, bytes invite.publicKey)`, which names that owner as the issuer; and `invite.signature` verifies with `invite.publicKey` over the record's `keysPayload` (SP-24). For any other account, `invite` proves nothing.
+- `invite`, if present, has a valid Ed25519 `publicKey` (§2), like every signing key a record carries, and signatures of 64 bytes, else the record is malformed. It is an **invite proof** only for an account that holds no version yet (its first join, `awaiting-approval`, §6.9), when `invite.ticketSignature` verifies with the `signingPublicKey` of an owner in the current version's owner list (§4.5) over `("invite-ticket", teamId, bytes invite.publicKey, optional<string> invitee)`, with `invitee` the record's `accountId` (a **bound** invite) or absent (an **unbound** one), which names that owner as the issuer; a ticket bound to another account proves nothing; and `invite.signature` verifies with `invite.publicKey` over the record's `keysPayload` (SP-24). For any other account, `invite` proves nothing.
 - A proof that doesn't verify is reported as absent; it never makes the record invalid. A record with no valid proof is approved only by a human after the out-of-band check (§6.5, §6.8).
-- In a team's list, a record that fails these checks, or declares a version or suite the reader doesn't know, is left out, as if unpublished, wherever the list serves to verify the chain, build an overview, reconcile or approve; a roster entry naming it then fails as one naming an unpublished record (`key_mismatch`). Numbering new keys and `foreign-member-keys` count every published version (D-58).
+- In a team's list, a record that fails these checks, or declares a version or suite the reader doesn't know, is left out, as if unpublished, wherever the list serves to verify the chain, build an overview, reconcile or approve; a roster entry naming it then fails as one naming an unpublished record (`key_mismatch`). Numbering new keys and `foreign-member-keys` count every published version (D-58). Each account's versions form a **consecutive history** from 1 (writers number one above it, §5.9): a record listed above the highest version k with every version 1..k published, whatever their contents, is left out the same way, and numbering ignores it, so a server listing one far above can't block or overflow the next keys (review 052 C).
 
 ### 4.3 `member-keys-wrap`
 
@@ -502,7 +503,7 @@ What the account vault does. Each step that can fail names its error.
 3. `a` = Argon2id(PIN, `salt`, `opslimit`, `memlimit`), 32 bytes.
 4. `info` = `enc(string label("pin-oprf"), accountId)`. `(blind, blindedElement, tweakedKey)` = POPRF `Blind(a, info, publicKey)` (RFC 9497 §3.3.3).
 5. `(evaluatedElement, proof)` = `OprfService.evaluate(accountId, blindedElement, oprfKeyId, purpose)`, where `purpose` is `unlock` or `enroll`. This call is **never retried automatically**: each call spends one rate-limited attempt. A refusal is `PIN_RATE_LIMITED`. An element that isn't 32 bytes or a proof that isn't 64 is `MALFORMED_RECORD`.
-6. Verify the proof against `tweakedKey`, else `TRUST_FAILURE` (`bad_signature`), before anything is derived; then `y` = POPRF `Finalize(a, blind, evaluatedElement, blindedElement, proof, info, tweakedKey)`, 64 bytes.
+6. Verify the proof against `tweakedKey`, else `TRUST_FAILURE` (`bad_signature`), before anything is derived; an evaluated element that is the identity or no valid ristretto255 encoding fails the same way (review 052 D); then `y` = POPRF `Finalize(a, blind, evaluatedElement, blindedElement, proof, info, tweakedKey)`, 64 bytes.
 7. `pinKey` = keyed BLAKE2b-256(key = `a`, message = `enc(string label("pin-key"), accountId, bytes y)`).
 
 Server side (SP-08):
@@ -584,7 +585,7 @@ Rotation retires the account key only. Member keys are unchanged, so anyone who 
 
 Anything that wraps or unwraps a member keys bundle needs the `accountKey`, so it runs in the vault:
 
-- **Create member keys** (when creating or joining a team, and when re-keying): requires recovery to be set up, else `RECOVERY_NOT_SET_UP`. The `memberKeysVersion` is one above the newest of the account's published `member-keys` records for the team, or 1 for none (D-43, D-58: every bundle is published with its wrap): keys someone else published under the account never block it. Generate the signing key and the encryption key; publish the `member-keys` record with the account's `recoveryPublicKey`, read from the recovery wrap (§4.1), and a `recoverySignature` when the user entered the phrase (§4.2); store the `member-keys-wrap` with its anchor floor (§4.3, D-50): version 1 for a new team (§6.3), the verified chain's tip on a join (§6.4), and on a re-key the newest version of a chain that contains every root the vault holds for the team: the newest bundle's floor and the vault's own anchor (§5.8), or, when the caller gives an anchor from an owner, that anchor alone (§6.8). If the roots conflict or the chain doesn't verify, the re-key fails with `TRUST_FAILURE` and writes nothing (D-54). Then open the team (§5.8).
+- **Create member keys** (when creating or joining a team, and when re-keying): requires recovery to be set up, else `RECOVERY_NOT_SET_UP`. The `memberKeysVersion` is one above the account's consecutive history of published `member-keys` records for the team (§4.2), or 1 for none (D-43, D-58: every bundle is published with its wrap): keys someone else published under the account never block it. Generate the signing key and the encryption key; publish the `member-keys` record with the account's `recoveryPublicKey`, read from the recovery wrap (§4.1), and a `recoverySignature` when the user entered the phrase (§4.2); store the `member-keys-wrap` with its anchor floor (§4.3, D-50): version 1 for a new team (§6.3), the verified chain's tip on a join (§6.4), and on a re-key the newest version of a chain that contains every root the vault holds for the team: the newest bundle's floor and the vault's own anchor (§5.8), or, when the caller gives an anchor from an owner, that anchor alone (§6.8). If the roots conflict or the chain doesn't verify, the re-key fails with `TRUST_FAILURE` and writes nothing (D-54). Then open the team (§5.8).
 - **Leave a team:** delete this account's `member-keys-wrap` records for the team. Refused with `LAST_OWNER` if the account is an owner in the newest version of the team key chain, which the vault verifies first (§6.1 steps 1–2, no team key needed): it steps down first, by `setOwners` without itself (§6.7), which keeps at least one owner, so the only owner can't leave (D-65). The member's keys stay valid for the history they already had; the remaining owners rotate without them in the keep list (§6.6).
 - **Delete an account:** delete every record private to the account (§11). The integration must refuse while the account is a listed owner of a team, for the same reason as above (TH-18, D-65).
 
@@ -648,7 +649,7 @@ Records below the lowest anchor aren't fetched by §6.1. When a version below it
 2. **Join.** The invite from the link is passed to `joinTeam(teamId, { invite })`, or a bare anchor as `joinTeam(teamId, { anchor })` (for a link the server delivers); both may be given. The vault:
    1. decodes every link value (§3.5), before anything is derived or fetched;
    2. verifies the chain from each given anchor and from its own anchor for the team, if it has one (§4.5, §6.1 step 2, D-59): the chain must contain all of them, else `TRUST_FAILURE` (`rollback`, `chain_conflict`), before writing anything. With none, it verifies from version 1: the join is a first contact (TH-04), also for an existing member whose wraps the server withholds on a device with no vault anchor;
-   3. with an invite, checks the ticket against the `signingPublicKey` of an owner in the verified tip's owner list, else `TRUST_FAILURE` (`bad_signature`), before writing anything;
+   3. with an invite, checks the ticket, bound to its own account or unbound, against the `signingPublicKey` of an owner in the verified tip's owner list, else `TRUST_FAILURE` (`bad_signature`), before writing anything: an invite bound to another account is refused;
    4. creates the member's keys for the team (§5.9) with the verified chain's tip as their floor and as its own anchor (D-48, D-50, D-54), so every device of the member, in any context, starts from it; with an invite, the record carries the invite proof (§4.2), and the vault wipes the seed and the invite secret key, on success and on failure.
 
    When the link reached the joiner outside the server, a server can't present a forged team, and an owner can tell the joiner's keys from keys the server shows (SP-24).
@@ -660,7 +661,8 @@ Records below the lowest anchor aren't fetched by §6.1. When a version below it
 
 1. Fetch and check the member's `member-keys` record (§4.2), with its proof.
 2. The owner confirms the request is genuine (AS-06), unless it is a re-key proven by the recovery key (§6.8). For a join proven by an invite (§4.2), the proof stands for the out-of-band check of the keys: they were made by whoever holds the link its issuer delivered (SP-24, TH-43); admitting the account stays the owner's decision. The library reports the member's identity, keys and proof.
-3. Approve by a rotation (§6.6) that adds those keys to the roster (D-37). The owner names the keys they reviewed by version and keys hash (the handle of §6.9, D-55); the account's newest published record must have that keys hash: a newer version is `STALE_VERSION` (keys replaced by a re-key, or published after the review, are never approved), the same version with another hash is `TRUST_FAILURE` (`key_mismatch`). Several approvals, joins and re-keys alike, share one rotation.
+3. Keys of the caller's own account are approved only when a bundle its session holds has them (D-47), in every rotation (`approve`, `rotate`, `setOwners`), else `TRUST_FAILURE` (`key_mismatch`) before anything is written; the overview never offers others (review 052 A).
+4. Approve by a rotation (§6.6) that adds those keys to the roster (D-37). The owner names the keys they reviewed by version and keys hash (the handle of §6.9, D-55); the account's newest published record must have that keys hash: a newer version is `STALE_VERSION` (keys replaced by a re-key, or published after the review, are never approved), the same version with another hash is `TRUST_FAILURE` (`key_mismatch`). Several approvals, joins and re-keys alike, share one rotation.
 
 Any member can list who holds the current version, with who signed it (`team.members()`): its roster. A newly admitted member is visible to everyone (SP-15). This is detection, not prevention: a member admitted by a stolen owner key can read until someone notices and rotates.
 
@@ -708,7 +710,7 @@ The new keys receive the current version, and the chain gives every earlier one.
 **Overview.** For an owner, the library reports, for each account the integration lists and each account holding the current version:
 - its status: `no-keys`, `awaiting-approval` (keys published, never in a roster), `approved` (holds the current version with its newest keys), `outdated` (held only an older version), `rekey-awaiting-approval` (holds the current version, newer keys published);
 - the newest keys as a handle `{ accountId, memberKeysVersion, keysHash }`, `keysHash` in base64url, which every approval takes (§6.5, §6.8, D-55);
-- the proof those keys carry: `recovery` (§6.8), `invite` with the issuing owner's `accountId` (§4.2, only for `awaiting-approval`), or `none`;
+- the proof those keys carry: `recovery` (§6.8), `invite` with the issuing owner's `accountId` and whether the invite was bound to this account (§4.2, only for `awaiting-approval`), or `none`. A recovery proof never stands for an owner's re-key: only that owner's own `reconcile` approves it (D-47);
 - whether the account is an owner, and whether it is in the integration's active list.
 
 Deciding `outdated` may need roster entries below the loaded chain: the client then fetches older records (§6.2). Two `member-keys` records for one account and version are `TRUST_FAILURE` (`key_mismatch`) (D-55).
@@ -930,9 +932,9 @@ team.owner()                              → TeamOwner     // throws NOT_GRANTE
 
 // Owner operations: plain data in and out.
 owner.version                             // the current team key version
-owner.createInvite()                      → string        // an invite for a link the owner delivers (§3.5, §6.4, D-68)
+owner.createInvite({ accountId? })        → string        // an invite for a link the owner delivers, bound to accountId when given (§3.5, §6.4, D-68)
 owner.overview(activeAccountIds)          → { version, owners, accounts: [{ accountId, status, keys?: handle,
-                                          //   proof?: "recovery" | "invite" | "none", inviteIssuer?, isOwner, active }], warnings }
+                                          //   proof?: "recovery" | "invite" | "none", inviteIssuer?, inviteBound?, isOwner, active }], warnings }
 owner.reconcile(activeAccountIds, { dryRun? })
                                           → { dryRun, rotatedTo?, removed, approvedRekeys, needsHuman }
 owner.approve(handles)                    → { rotatedTo, approved }   // handles from overview, keys hash included (D-55): one rotation

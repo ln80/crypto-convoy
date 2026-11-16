@@ -161,6 +161,27 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
     expect(await requestOf(aliceTeam.owner(), "bob")).toMatchObject({ status: "rekey-awaiting-approval", proof: "none" });
   });
 
+  it("an invite bound to the invitee's account proves that account alone; another holder of the link can't use it (review 052 B)", async () => {
+    const { w, members, aliceTeam } = await team();
+    const invite = aliceTeam.owner().createInvite({ accountId: "dave" });
+    const dave = await w.account("dave");
+    await dave.vault.joinTeam("team-1", { invite });
+    expect(await requestOf(aliceTeam.owner(), "dave")).toMatchObject({ proof: "invite", inviteIssuer: "alice", inviteBound: true });
+    // Another account with the same link: refused at join, and a record it publishes proves nothing.
+    const erin = await w.account("erin");
+    await expect(erin.vault.joinTeam("team-1", { invite })).rejects.toEqual(trust("bad_signature"));
+    await w.server.as("frank").commit([{ op: "create", key: memberKeysKey("frank"), record: provenRecord(invite, "frank", strangerKeys()) }]);
+    expect(await requestOf(aliceTeam.owner(), "frank")).toMatchObject({ proof: "none" });
+    expect(await members.alice!.store.get(memberKeysKey("erin"))).toBeNull();
+  });
+
+  it("an unbound invite reads as such", async () => {
+    const { w, aliceTeam } = await team();
+    const dave = await w.account("dave");
+    await dave.vault.joinTeam("team-1", { invite: aliceTeam.owner().createInvite() });
+    expect(await requestOf(aliceTeam.owner(), "dave")).toMatchObject({ proof: "invite", inviteBound: false });
+  });
+
   it("Limit (TH-43): whoever holds the link makes a proven join; one link proving two accounts is reported", async () => {
     const { w, aliceTeam } = await team();
     const invite = aliceTeam.owner().createInvite();

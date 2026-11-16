@@ -1,6 +1,6 @@
 // member-keys (§4.2): a member's public keys for one team, self-signed, with an optional recovery proof. Public.
 import { sign, verify } from "../blocks/sign.js";
-import { bytes, string, u32, u64, type Field } from "../encoding/canonical.js";
+import { bytes, optional, string, u32, u64, type Field } from "../encoding/canonical.js";
 import { b64, type JsonRecord } from "../encoding/json.js";
 import { labelled } from "../encoding/labels.js";
 import { isConvoyError } from "../errors.js";
@@ -63,17 +63,36 @@ export interface MemberKeysProofs {
   readonly invite?: { readonly publicKey: Uint8Array; readonly secretKey: Uint8Array; readonly ticketSignature: Uint8Array };
 }
 
-/** The ticket's fields (§3.5): the invite public key, bound to the team. */
-const ticketFields = (teamId: string, invitePublicKey: Uint8Array): Field[] => [string(teamId), bytes(invitePublicKey)];
+/** The ticket's fields (§3.5): the invite public key, bound to the team and, when given, to the invitee's account. */
+const ticketFields = (teamId: string, invitePublicKey: Uint8Array, invitee: string | undefined): Field[] => [
+  string(teamId),
+  bytes(invitePublicKey),
+  optional(invitee, string),
+];
 
-/** An owner's ticket for an invite public key (§3.5, D-68). */
-export function signTicket(suite: Suite, ownerSigningSecretKey: Uint8Array, teamId: string, invitePublicKey: Uint8Array): Uint8Array {
-  return sign(suite, ownerSigningSecretKey, "invite-ticket", ticketFields(teamId, invitePublicKey));
+/** An owner's ticket for an invite public key, bound to `invitee` when given (§3.5, D-68). */
+export function signTicket(suite: Suite, ownerSigningSecretKey: Uint8Array, teamId: string, invitePublicKey: Uint8Array, invitee?: string): Uint8Array {
+  return sign(suite, ownerSigningSecretKey, "invite-ticket", ticketFields(teamId, invitePublicKey, invitee));
 }
 
-/** The owner among `owners` whose signing key verifies the ticket, if any (§3.5, §6.4). */
-export function ticketSigner<T extends SignerRef>(suite: Suite, owners: readonly T[], teamId: string, invitePublicKey: Uint8Array, ticketSignature: Uint8Array): T | undefined {
-  return owners.find((o) => verifies(() => verify(suite, o.signingPublicKey, "invite-ticket", ticketFields(teamId, invitePublicKey), ticketSignature)));
+/**
+ * The owner among `owners` whose signing key verifies the ticket for `accountId`: bound to that
+ * account, or unbound (§3.5, §6.4). A ticket bound to another account verifies for neither.
+ */
+export function ticketSigner<T extends SignerRef>(
+  suite: Suite,
+  owners: readonly T[],
+  teamId: string,
+  invitePublicKey: Uint8Array,
+  ticketSignature: Uint8Array,
+  accountId: string,
+): { owner: T; bound: boolean } | undefined {
+  const by = (invitee: string | undefined) =>
+    owners.find((o) => verifies(() => verify(suite, o.signingPublicKey, "invite-ticket", ticketFields(teamId, invitePublicKey, invitee), ticketSignature)));
+  const bound = by(accountId);
+  if (bound) return { owner: bound, bound: true };
+  const unbound = by(undefined);
+  return unbound ? { owner: unbound, bound: false } : undefined;
 }
 
 export function createMemberKeys(suite: Suite, keys: Keys, signingSecretKey: Uint8Array, proofs: MemberKeysProofs = {}): MemberKeys {
@@ -161,11 +180,12 @@ export function hasValidRecoveryProof(record: MemberKeys, recoveryPublicKey: Uin
  * verifies with an owner in `owners` (the current version's) and the invite key signed exactly
  * these keys. The caller applies it only to an account that holds no version yet (§6.9, SP-24).
  */
-export function inviteIssuer(record: MemberKeys, owners: readonly SignerRef[]): string | undefined {
+export function inviteIssuer(record: MemberKeys, owners: readonly SignerRef[]): { issuer: string; bound: boolean } | undefined {
   const invite = record.invite;
   if (!invite) return undefined;
   if (!verifies(() => verify(record.suite, invite.publicKey, "member-keys-invite", keysFields(record), invite.signature))) return undefined;
-  return ticketSigner(record.suite, owners, record.teamId, invite.publicKey, invite.ticketSignature)?.accountId;
+  const signer = ticketSigner(record.suite, owners, record.teamId, invite.publicKey, invite.ticketSignature, record.accountId);
+  return signer ? { issuer: signer.owner.accountId, bound: signer.bound } : undefined;
 }
 
 export function memberKeysToJson(record: MemberKeys): JsonRecord {
@@ -192,7 +212,7 @@ export function memberKeysToJson(record: MemberKeys): JsonRecord {
  */
 export function parseListedMemberKeys(jsons: readonly unknown[], expected: Pick<MemberKeysContext, "teamId"> & Partial<MemberKeysContext>): MemberKeys[] {
   const listed: MemberKeys[] = [];
-  for (const json of jsons) {
+  for (const json of consecutiveEntries(jsons)) {
     try {
       listed.push(parseMemberKeys(json, { ...expected, accountId: expected.accountId ?? (json as { accountId?: string } | null)?.accountId ?? "" }));
     } catch (error) {
@@ -200,4 +220,40 @@ export function parseListedMemberKeys(jsons: readonly unknown[], expected: Pick<
     }
   }
   return listed;
+}
+
+const rawField = (json: unknown, key: string): unknown => (typeof json === "object" && json !== null ? (json as Record<string, unknown>)[key] : undefined);
+
+/**
+ * Each account's published versions as a consecutive history from 1: the highest k with every
+ * version 1..k published, whatever their contents (§4.2, review 052 C). Keys versions are numbered
+ * one above the account's newest (§5.9), so a record above that history is one no writer made.
+ */
+export function consecutiveVersions(jsons: readonly unknown[]): Map<string, number> {
+  const versions = new Map<string, Set<number>>();
+  for (const json of jsons) {
+    const accountId = rawField(json, "accountId");
+    const version = rawField(json, "memberKeysVersion");
+    if (typeof accountId !== "string" || !Number.isSafeInteger(version)) continue;
+    versions.set(accountId, (versions.get(accountId) ?? new Set()).add(version as number));
+  }
+  const highest = new Map<string, number>();
+  for (const [accountId, set] of versions) {
+    let k = 0;
+    while (set.has(k + 1)) k++;
+    highest.set(accountId, k);
+  }
+  return highest;
+}
+
+/** The list without records above their account's consecutive history: left out as if unpublished (review 052 C). */
+export function consecutiveEntries(jsons: readonly unknown[]): unknown[] {
+  const highest = consecutiveVersions(jsons);
+  return jsons.filter((json) => {
+    const accountId = rawField(json, "accountId");
+    const version = rawField(json, "memberKeysVersion");
+    // Anything that doesn't name an account and a version fails its own checks later.
+    if (typeof accountId !== "string" || !Number.isSafeInteger(version)) return true;
+    return (version as number) <= (highest.get(accountId) ?? 0);
+  });
 }

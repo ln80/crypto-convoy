@@ -4,7 +4,7 @@ import { ConvoyError, StoreConflictError, isConvoyError } from "../errors.js";
 import { decodeRequest, sealTransfer } from "../records/transfer.js";
 import { loadChain } from "../team/load.js";
 import { callPort, type WriteOp } from "../ports.js";
-import { createMemberKeys, keysHash, memberKeysToJson, parseMemberKeys, type MemberKeysProofs } from "../records/member-keys.js";
+import { createMemberKeys, keysHash, memberKeysToJson, parseMemberKeys, type MemberKeysProofs, consecutiveVersions } from "../records/member-keys.js";
 import {
   bundleKeyPairs,
   checkBundle,
@@ -83,12 +83,10 @@ interface NewMemberKeysOptions {
  */
 export async function nextMemberKeysVersion(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<number> {
   const published = await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId: account.accountId }));
-  // Entries aren't parsed here: read the field only from an object, so a garbled entry is a typed error (D-23, review 049 F).
-  const versions = published.map((json) => (typeof json === "object" && json !== null ? (json as { memberKeysVersion?: unknown }).memberKeysVersion : undefined));
-  for (const version of versions) {
-    if (!Number.isSafeInteger(version) || (version as number) < 1 || (version as number) >= 2 ** 32 - 1) throw new ConvoyError("MALFORMED_RECORD");
-  }
-  return Math.max(0, ...(versions as number[])) + 1;
+  // One above the consecutive history of published versions, garbled records included (D-58): an
+  // entry with no version, or one listed far above that history, can't push the counter out of range
+  // or block the next keys (review 049 F, review 052 C). The history is at most the list's length.
+  return (consecutiveVersions(published).get(account.accountId) ?? 0) + 1;
 }
 
 /** New member keys: the published record, with its proof, and its wrap with its anchor floor (§5.9). */

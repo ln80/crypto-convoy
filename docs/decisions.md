@@ -919,15 +919,17 @@ Consequence: integrators may rebuild a link with `inboxLinkKey` instead of stori
 
 ## D-68: Invites carry a proof the server can't forge
 
-Status: Accepted. Supersedes D-32.
+Status: Accepted. Supersedes D-32. Amended by review 052 B: an invite can be bound to the invitee's account.
 
 Problem: an owner approving a join trusts the keys the server shows under the joiner's account: a first join carries no proof (§4.2), and the anchor code compares teams, not keys (review 047 B, E). A server alone can show the owner keys of its own, be sealed every later version, and leave the real joiner `pending`. D-32 deferred an invite proof because the server usually delivers invites, so a proof would show only that the joiner held a link the server also saw; an integration that lets owners deliver their links themselves removes that premise (review 047 C).
 
-Decision: an invite carries a one-time key pair the owner's client makes, vouched for by the owner (§3.5, §6.4):
+Decision: an invite carries a key pair the owner's client makes, vouched for by the owner (§3.5, §6.4):
 - `owner.createInvite()` draws an invite seed, derives an Ed25519 key pair from it, and signs a **ticket**, the invite public key bound to the team, with the caller's owner signing key. The invite value holds the current version's anchor, the seed and the ticket's signature. Nothing is stored: the seed lives only in the link.
 - `joinTeam(teamId, { invite })` takes the anchor as a root, checks the ticket against an owner of the verified chain's tip, then signs the new member keys with the invite key and publishes the proof in the `member-keys` record (§4.2). The seed is wiped.
 - An owner's client reads the proof as `invite` for an account that holds no version yet, when the ticket verifies with an owner of the current version and the invite key signed exactly those keys (§6.9). Anything else reads as no proof, as today. Two accounts proving with one ticket are reported (`invite-shared`).
 - Approval stays human: `reconcile` never approves a join (D-31). The proof replaces the out-of-band check of the joiner's keys, not the owner's decision to admit them.
+
+- **Bound invites (review 052 B).** A seed is never used up: whoever received a link can prove joins until its issuer re-keys or leaves the owner list, a removed member or a turned-down invitee included. `createInvite({ accountId })` binds the ticket to the invitee's account: its proof counts for that account alone, and a joiner holding another account's invite is refused. The overview reports `inviteBound`. An unbound invite (no account known yet) stays a link-possession proof.
 
 Rejected:
 - D-32's `invite` record (a join secret wrapped under the team key): a record type and server rule, and every member can read the secret and prove joins for anyone.
