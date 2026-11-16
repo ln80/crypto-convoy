@@ -149,7 +149,7 @@ Attack: presents a modified chain of team key versions that adds an owner it con
 
 Impact: the fake owner approves fake members (TH-02 succeeds).
 
-Disposition: mitigated by SP-05: each version carries its owner list, is signed by an owner of the previous version and links to its hash, and version numbers are consecutive (D-19, §4.5). A removed owner is in no later owner list, so their signatures are refused for every later version, by every client whose roots are at or above the removal; a client whose roots are all below it (a joiner with an invite made before the removal, a device served an older floor) can be shown a fork the removed owner signs, with the server (TH-38, review 049 B).
+Disposition: mitigated by SP-05: each version carries its owner list, is signed by an owner of the previous version and links to its hash, and version numbers are consecutive (D-19, §4.5). A removed owner is in no later owner list, so their signatures are refused for every later version, by every client rooted at or above the removal (SP-05 Limit, TH-38).
 
 ### TH-04: Server impersonates a team or a member at first contact
 
