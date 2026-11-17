@@ -198,7 +198,10 @@ export async function vaultAnchorOf(ports: AccountPorts, accountId: string, team
  */
 export async function recordVaultAnchor(ports: AccountPorts, accountId: string, teamId: string, anchor: Anchor, replace = false): Promise<void> {
   const known = await vaultAnchorOf(ports, accountId, teamId);
-  if (replace || !known || known.version < anchor.version) await callPort(() => ports.deviceKeys.setVaultAnchor(accountId, teamId, anchor));
+  if (!replace && known && known.version >= anchor.version) return;
+  // The store only advances (§12): replacing deletes first.
+  if (replace && known) await callPort(() => ports.deviceKeys.deleteVaultAnchor(accountId, teamId));
+  await callPort(() => ports.deviceKeys.setVaultAnchor(accountId, teamId, anchor));
 }
 
 /**

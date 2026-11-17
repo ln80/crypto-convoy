@@ -16,6 +16,7 @@ export class TamperingStore implements RecordStore {
   #forks: { teamId: string; version: number; record: unknown }[] = [];
   #listSwaps: { query: Match; match: Record<string, unknown>; value: () => unknown }[] = [];
   #listExtras: { query: Match; value: () => unknown }[] = [];
+  #listHidden: { query: Match; match: Record<string, unknown> }[] = [];
   #commitFilter: ((ops: readonly WriteOp[]) => void) | undefined;
   #accountVersion: number | null | undefined;
   readonly commits: WriteOp[][] = [];
@@ -59,6 +60,12 @@ export class TamperingStore implements RecordStore {
     return this;
   }
 
+  /** Leaves records matching `match` out of lists whose query matches `query`; `get` still serves them. */
+  hideInList(query: Match, match: Record<string, unknown>): this {
+    this.#listHidden.push({ query, match });
+    return this;
+  }
+
   /** Serves another record for one version of the chain (fork). */
   fork(teamId: string, version: number, record: unknown): this {
     this.#forks.push({ teamId, version, record });
@@ -85,6 +92,7 @@ export class TamperingStore implements RecordStore {
     this.#forks = [];
     this.#listSwaps = [];
     this.#listExtras = [];
+    this.#listHidden = [];
     this.#commitFilter = undefined;
     this.#accountVersion = undefined;
     return this;
@@ -115,7 +123,7 @@ export class TamperingStore implements RecordStore {
     const out = records
       .map((record) => this.#tamper(record, { ...(record as object), type: query.type }))
       .map((record) => this.#listSwaps.find((s) => matches(query, s.query) && recordMatches(record, s.match))?.value() ?? record)
-      .filter((record) => record !== null);
+      .filter((record) => record !== null && !this.#listHidden.some((h) => matches(query, h.query) && recordMatches(record, h.match)));
     for (const extra of this.#listExtras) if (matches(query, extra.query)) out.push(extra.value() as object);
     if (query.type === "team-key-version") {
       for (const fork of this.#forks) {

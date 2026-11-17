@@ -167,7 +167,12 @@ export async function rekeyTeam(
   await commit(ports, newMemberKeys(ports, account, teamId, await nextMemberKeysVersion(ports, account, teamId), options).ops);
   await recordVaultAnchor(ports, account.accountId, teamId, floor, ownerAnchor !== undefined);
   // An owner's anchor replaces every root of this context, its local anchor included: the device it runs on opens the repaired chain (D-54).
-  if (ownerAnchor && ports.anchors) await callPort(() => ports.anchors!.setAnchor(account.accountId, teamId, floor));
+  // The store only advances (§12): replacing deletes first.
+  if (ownerAnchor && ports.anchors) {
+    const anchors = ports.anchors;
+    await callPort(() => anchors.deleteAnchor(account.accountId, teamId));
+    await callPort(() => anchors.setAnchor(account.accountId, teamId, floor));
+  }
 }
 
 /**

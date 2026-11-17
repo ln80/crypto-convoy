@@ -221,6 +221,9 @@ export class TeamOwner {
     if (!newest) throw new ConvoyError("NOT_GRANTED");
     if (newest.memberKeysVersion !== handle.memberKeysVersion) throw new ConvoyError("STALE_VERSION");
     if (toBase64url(keysHash(newest.suite, newest)) !== handle.keysHash) throw this.#core.markUnverified(trustFailure("key_mismatch"));
+    // Never below the keys the account holds: the server hid the newer record, and these keys are retired (review 057 A).
+    const held = (await this.#holders()).filter((h) => h.accountId === handle.accountId).map((h) => h.memberKeysVersion);
+    if (held.some((v) => v > newest.memberKeysVersion)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
     return newest;
   }
 
@@ -231,11 +234,12 @@ export class TeamOwner {
     const keys = await this.#allKeys();
     const holding = new Set(holders.map((h) => h.accountId));
     // The held keys are the ones the roster pins: a proof is checked against their recovery key (§4.2),
-    // so a record the server serves for a held version must have the roster's keys hash.
+    // so a record the server serves for a held version must have the roster's keys hash. It must be
+    // listed too: hiding it would make older, retired keys read as the account's newest (review 057 A).
     const { suite } = core.ports;
     for (const holder of holders) {
       const record = keys.get(holder.accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
-      if (record && !suite.equal(keysHash(suite, record), holder.keysHash)) throw core.markUnverified(trustFailure("key_mismatch"));
+      if (!record || !suite.equal(keysHash(suite, record), holder.keysHash)) throw core.markUnverified(trustFailure("key_mismatch"));
     }
 
     // Accounts with keys but no current access: did they hold an older version (outdated) or never (§6.9)?
@@ -339,6 +343,9 @@ export class TeamOwner {
       suite.wipe(nextKey);
     }
     await core.reload();
+    // The session must stand on the version it wrote: a server serving the chain below it would keep
+    // this owner writing under the key a removed member holds (review 057 C).
+    if (core.current().version < current.version + 1) throw core.markUnverified(trustFailure("rollback"));
     return { version: current.version + 1, recipients: recipients.map((r) => r.accountId), dropped };
   }
 }

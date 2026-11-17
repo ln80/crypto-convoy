@@ -377,6 +377,12 @@
           "D-68"
         ]
       }
+    },
+    {
+      "pattern": "address bar and history|copied (?:off the device )?as a file|can't be read or copied",
+      "decision": "review 057 D",
+      "use": "`takeLinkKey` clears the address bar and the current history entry; a non-extractable key stops scripts, not a copy of the profile's files",
+      "allow": {}
     }
   ]
 }

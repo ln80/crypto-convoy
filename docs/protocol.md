@@ -243,7 +243,7 @@ A reader is told which kind it reads. Anchors and invites have their own lengths
 
 The integration places these values in the URL fragment (after `#`), which browsers don't send to servers. A server can still write a fragment: a redirect whose `Location` carries one replaces the link's. A link that must not depend on the server reaches the page that uses it without a redirect the server answers (TH-04, TH-21).
 
-In a browser, `takeLinkKey()` (from `crypto-convoy/browser`) reads a key from the fragment (an item key or an inbox public key, never an anchor or an invite), decodes it, and removes it from the address bar and history (`history.replaceState`), so the key doesn't linger where other scripts, extensions or history sync can read it (D-22). The integration reads anchors and invites from its own fragment format, and clears them the same way.
+In a browser, `takeLinkKey()` (from `crypto-convoy/browser`) reads a key from the fragment (an item key or an inbox public key, never an anchor or an invite), decodes it, and removes it from the address bar and the current session-history entry (`history.replaceState`), so later scripts on the page don't read it there. The browser may already have recorded the full address, fragment included, in its history, where history sync and extensions can read it (D-22, review 057 D). The integration reads anchors and invites from its own fragment format, and clears them the same way.
 
 ### 3.6 Random values
 
@@ -251,7 +251,7 @@ Every key, nonce, id and salt comes from libsodium's `randombytes_buf`. There is
 
 ### 3.7 Local storage (browser adapter)
 
-The browser adapter (`crypto-convoy/browser`, D-08) keeps `LocalKeyStore` values in IndexedDB, encrypted with AES-256-GCM under a **local wrapping key**: a non-extractable WebCrypto key, generated once per browser profile and stored by structured clone, so its bytes can't be read or copied as a file. This is the only primitive not taken from the `cc1` suite: only WebCrypto can make a key non-extractable. The format is local to one device and never sent to a server.
+The browser adapter (`crypto-convoy/browser`, D-08) keeps `LocalKeyStore` values in IndexedDB, encrypted with AES-256-GCM under a **local wrapping key**: a non-extractable WebCrypto key, generated once per browser profile and stored by structured clone, so no script can read its bytes. It doesn't protect the profile's files: browsers keep the key's bytes there, so whoever copies the profile (A7, a backup) can open the store, the device key included (review 057 D). This is the only primitive not taken from the `cc1` suite: only WebCrypto can make a key non-extractable. The format is local to one device and never sent to a server. The adapter serializes each advancing write per value with Web Locks (`navigator.locks`, available wherever WebCrypto is), so every tab and worker of the profile shares the one-step compare and write (§12); without Web Locks, writes are serialized within one context only.
 
 Each value is stored as `iv (12 random bytes) ‖ AES-GCM(value, ad)`:
 
@@ -625,7 +625,7 @@ Run when a team session starts, before any other team operation.
 4. The current version n is the newest record of the verified chain.
 5. Find this member's newest access: the newest version whose roster has an entry for one of its keys (§4.5). Check it and open it. For a version above 1, open its `wrappedPreviousKey` with the opened key. The keys and version it names are the keys the account **holds**.
 6. Work out the access state (§9).
-7. **Advance the local anchor** to version n (`LocalKeyStore`), never moving it down. The vault advances the floor itself when it opens or exports the team (§5.8).
+7. **Advance the local anchor** to version n (`LocalKeyStore`), never moving it down: the store compares and writes in one step for every context sharing it (§12, review 057 B). The vault advances the floor itself when it opens or exports the team (§5.8).
 
 Any `TRUST_FAILURE` puts the team in the `unverified` state for this session.
 
@@ -677,6 +677,7 @@ Any member can list who holds the current version, with who signed it (`team.mem
 3. Owners of version n+1: the same list as version n, unless the owner list changes (§6.7). Every owner must be a recipient.
 4. Generate `teamKey_{n+1}`. Create the version record n+1 (§4.5): `prevHash` = record hash of version n, `wrappedPreviousKey = wrap(teamKey_{n+1}, "team-key-link", …, teamKey_n)`, the roster with `teamKey_{n+1}` sealed to each recipient's keys, signed by the caller.
 5. Store it. This makes n+1 current. If the server refuses because n is no longer current, stop with `STALE_VERSION`.
+6. Reload the team (§6.1). A chain served below n+1 is `TRUST_FAILURE` (`rollback`), and the session is `unverified`: the caller wrote n+1, so it never keeps writing under `teamKey_n` (review 057 C).
 
 A rotation is one record: it is never half done (D-34).
 
@@ -699,7 +700,7 @@ A removed owner isn't in the owner list of version n+1 or any later version, so 
    - **proven**: a `recoverySignature` that verifies with the recovery key of the keys the account holds (§4.2). Owners' `reconcile` approves it, unless the account is an owner (SP-23): then only its own `reconcile` does, holding the keys (D-47);
    - **unproven**: anything else. The owner verifies out of band (AS-06, TH-37). The old keys can't vouch for the new ones, since an attacker may hold them (D-38).
 
-   Whatever the class, the rotation is the approval: the new version is sealed to the new keys, and the old keys receive nothing (SP-12). The approval is pinned to the reviewed `memberKeysVersion`: keys published after the review, for example by someone holding the member's session (TH-37), are never approved by it, and for an owner never replace their signing key in the owner list.
+   Whatever the class, the rotation is the approval: the new version is sealed to the new keys, and the old keys receive nothing (SP-12). The approval is pinned to the reviewed `memberKeysVersion`: keys published after the review, for example by someone holding the member's session (TH-37), are never approved by it, and for an owner never replace their signing key in the owner list. Keys below the version the account holds are never approved: `TRUST_FAILURE` (`key_mismatch`), before anything is written; the server hid the held record, and those keys are retired (review 057 A).
 3. If the member is an owner, the same rotation replaces their signing key in the owner list (§6.7).
 4. **Clean-up (vault).** When the vault opens or exports the team (§5.8) and holds more than one bundle for it, it verifies the chain (§6.1 steps 1–2). If the newest version's roster has an entry for the newest bundle's keys, the older bundles open nothing the chain doesn't give: in one batch, the vault deletes their `member-keys-wrap` records. Otherwise, or on any failure, it keeps every bundle. This runs once per approved re-key and keeps an account's wraps at one per team.
 
@@ -713,7 +714,7 @@ The new keys receive the current version, and the chain gives every earlier one.
 - the proof those keys carry: `recovery` (§6.8), `invite` with the issuing owner's `accountId` and whether the invite was bound to this account (§4.2, only for `awaiting-approval`), or `none`. A recovery proof never stands for an owner's re-key: only that owner's own `reconcile` approves it (D-47);
 - whether the account is an owner, and whether it is in the integration's active list.
 
-Deciding `outdated` may need roster entries below the loaded chain: the client then fetches older records (§6.2). Two `member-keys` records for one account and version are `TRUST_FAILURE` (`key_mismatch`) (D-55).
+Deciding `outdated` may need roster entries below the loaded chain: the client then fetches older records (§6.2). Two `member-keys` records for one account and version are `TRUST_FAILURE` (`key_mismatch`) (D-55), and so is a held version whose record the list leaves out: a server hiding an account's newest keys would make its older, retired keys read as a re-key (review 057 A). `rekey-awaiting-approval` is only ever keys above the held version.
 
 Warnings, each naming the operation that clears it:
 - `single-owner` (D-06), cleared by an owner change;
@@ -985,7 +986,7 @@ A write that a server rule refuses (write-once, current version, the expected ac
 
 **`OprfService`.** `evaluate(accountId, blindedElement, oprfKeyId, purpose)` returns the evaluated element and its proof (§5.1); a refusal by the rate limit is reported by throwing `RateLimitedError`, which the library turns into `PIN_RATE_LIMITED`. There is no key id query: the key id new wraps use is a setting (D-53).
 
-**`LocalKeyStore`.** Keeps, on this device: per account, the device key and `deviceId`, the highest account key version accepted (SP-07), and per team the vault's own anchor (D-54), used by the vault; per account and team, the anchor (version, record hash), used by team sessions. In a split layout, each context implements the half it uses. Values that can't be read back are errors, never an empty result (§3.7).
+**`LocalKeyStore`.** Keeps, on this device: per account, the device key and `deviceId`, the highest account key version accepted (SP-07), and per team the vault's own anchor (D-54), used by the vault; per account and team, the anchor (version, record hash), used by team sessions. In a split layout, each context implements the half it uses. Values that can't be read back are errors, never an empty result (§3.7). The setters of the account key version and of both anchors only **advance**: when the stored version is at or above the new one, they keep it, and the compare and the write are one step for every context that shares the store, so two contexts racing can't lower it (review 057 B). The library lowers one only on purpose, by deleting it first (an owner's anchor, D-54).
 
 **`Clock`.** `now()` returns Unix seconds (§1).
 

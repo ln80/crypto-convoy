@@ -94,12 +94,12 @@ The library reaches the outside world only through these interfaces. An integrat
 | --- | --- |
 | `RecordStore` | Fetch and publish key records (D-25). The integration adds authentication and maps calls to its API. |
 | `OprfService` | Send a blinded PIN value to the server and return the server's evaluation and its proof, which the library checks against the public keys the integration pins in its client code (D-53). |
-| `LocalKeyStore` | Keep, on this device, the device key, the highest account key version and the vault's own anchor per team (used by the vault, D-54), and each team's anchor, the last team key version record verified (used by team sessions). In a split layout, each context keeps its own half. |
+| `LocalKeyStore` | Keep, on this device, the device key, the highest account key version and the vault's own anchor per team (used by the vault, D-54), and each team's anchor, the last team key version record verified (used by team sessions). In a split layout, each context keeps its own half. Versions and anchors only advance, compared and written in one step across contexts (protocol §12). |
 | `Clock` | Current time, for record timestamps. |
 
 Randomness is not an interface: the library always uses the platform's cryptographically secure random generator (through libsodium).
 
-An optional browser adapter, `crypto-convoy/browser`, implements `LocalKeyStore` with IndexedDB and a non-extractable WebCrypto key (D-08), and offers `takeLinkKey()`, which reads a key from the URL fragment, validates it and removes it from the address bar and history (D-22). It ships with the library but outside the core, which stays platform-neutral (browser, Node, workers).
+An optional browser adapter, `crypto-convoy/browser`, implements `LocalKeyStore` with IndexedDB and a non-extractable WebCrypto key (D-08), and offers `takeLinkKey()`, which reads a key from the URL fragment, validates it and removes it from the address bar and the current history entry (D-22). It ships with the library but outside the core, which stays platform-neutral (browser, Node, workers).
 
 A testing kit, `crypto-convoy/testing`, provides an in-memory `RecordStore` that applies every server rule of protocol §11 (key records only), a fake OPRF server, an in-memory `LocalKeyStore` and a fixed clock (D-24). The exact contracts of the four interfaces are in protocol §12.
 

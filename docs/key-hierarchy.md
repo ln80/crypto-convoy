@@ -111,7 +111,7 @@ These keys live in the account vault ([Key custody](scope.md#key-custody)). A te
 | Purpose | Wraps the `accountKey` for one registered device, so that device unlocks without the PIN. |
 | Algorithm | 256-bit symmetric key, used with XChaCha20-Poly1305. |
 | Generation | Random, on the device, when it registers (right after a PIN or recovery unlock). |
-| Storage | On the device only, through `LocalKeyStore`. The browser adapter keeps it wrapped by a non-extractable WebCrypto key, so it can't be copied off the device as a file. |
+| Storage | On the device only, through `LocalKeyStore`. The browser adapter keeps it wrapped by a non-extractable WebCrypto key, which no script can read; the profile's files hold that key too, so a copy of the profile opens it (review 057 D). |
 | Access | Code running on that device. |
 | Rotation | None. A device whose wrap was removed registers again with a new `deviceKey`. |
 | Recovery | None. A lost device is replaced by registering a new one. |

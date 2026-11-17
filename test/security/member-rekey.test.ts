@@ -177,4 +177,37 @@ describe("SP-12: keys published under the account by someone else never block th
     bob.store.addToList({ type: "member-keys", teamId: "team-1" }, { ...own, memberKeysVersion: 99 });
     expect((await bob.vault.warnings()).map((w) => w.code)).not.toContain("foreign-member-keys");
   });
+
+  it("hiding an approved re-key's record never makes the retired keys read as a re-key (review 057 A)", async () => {
+    const { members, aliceTeam } = await team("bob");
+    const bob = members.bob!;
+    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
+    expect((await aliceTeam.owner().reconcile(["alice", "bob"])).approvedRekeys).toEqual(["bob"]);
+    const retired = await keysHandle(aliceTeam, "bob", 1);
+    const again = await members.alice!.vault.openTeam("team-1");
+
+    // The server leaves bob's v2 out of alice's lists, still serving it to `get`: v1 would read as his newest keys.
+    members.alice!.store.hideInList({ type: "member-keys" }, { accountId: "bob", memberKeysVersion: 2 });
+    // Approving the retired keys by their handle is refused before anything is written…
+    const commits = members.alice!.store.commits.length;
+    await expect(aliceTeam.owner().approve([retired])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    expect(members.alice!.store.commits.length).toBe(commits);
+    // …and so is any overview built from that list.
+    await expect(again.owner().overview(["alice", "bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+  });
+
+  it("an owner's own reconcile never re-approves its retired keys when the server hides the newer ones (review 057 A)", async () => {
+    const { members } = await team("bob");
+    const alice = members.alice!;
+    await alice.vault.rekey("team-1", { phrase: alice.recoveryPhrase });
+    // A session opened before the clean-up still holds both bundles.
+    const session = await alice.vault.openTeam("team-1");
+    expect((await session.owner().reconcile(["alice", "bob"])).approvedRekeys).toEqual(["alice"]);
+    const approved = session.currentVersion;
+
+    alice.store.hideInList({ type: "member-keys" }, { accountId: "alice", memberKeysVersion: 2 });
+    await expect(session.owner().reconcile(["alice", "bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    alice.store.reset();
+    expect((await members.bob!.vault.openTeam("team-1")).currentVersion).toBe(approved);
+  });
 });

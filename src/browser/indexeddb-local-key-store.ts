@@ -11,6 +11,11 @@ export interface IndexedDbLocalKeyStoreOptions {
   /** Defaults to the global `crypto.subtle`. */
   readonly subtle?: SubtleCrypto;
   readonly dbName?: string;
+  /**
+   * Serializes each advancing write across the tabs and workers of the profile. Defaults to the global
+   * `navigator.locks` (Web Locks, wherever WebCrypto is); without one, writes are serialized in this context only.
+   */
+  readonly locks?: Pick<LockManager, "request">;
 }
 
 const KEYS = "keys";
@@ -33,6 +38,17 @@ const request = <T>(req: IDBRequest<T>) =>
     req.onerror = () => reject(req.error);
   });
 
+/** Runs `task` alone for `name`: across contexts with Web Locks, else in this context (review 057 B). */
+function exclusive(locks: Pick<LockManager, "request"> | undefined): (name: string, task: () => Promise<void>) => Promise<void> {
+  if (locks) return async (name, task) => void (await locks.request(`crypto-convoy:${name}`, task));
+  const tails = new Map<string, Promise<unknown>>();
+  return (name, task) => {
+    const run = (tails.get(name) ?? Promise.resolve()).then(task, task);
+    tails.set(name, run.catch(() => undefined));
+    return run;
+  };
+}
+
 const done = (tx: IDBTransaction) =>
   new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
@@ -52,6 +68,7 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
   };
   const db = await request(open);
   const wrappingKey = await localWrappingKey(db, subtle);
+  const alone = exclusive(options.locks ?? globalThis.navigator?.locks);
 
   async function put(id: string, name: Label, context: string[], plaintext: Uint8Array) {
     const iv = CURRENT_SUITE.randomBytes(IV);
@@ -79,6 +96,14 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
     }
   }
 
+  /** Writes only above the stored version, read and written under one lock (§12, review 057 B). */
+  async function advance(id: string, version: number, stored: () => Promise<number | null>, write: () => Promise<void>) {
+    await alone(id, async () => {
+      const current = await stored();
+      if (current === null || current < version) await write();
+    });
+  }
+
   async function remove(...ids: string[]) {
     const tx = db.transaction(VALUES, "readwrite");
     for (const id of ids) tx.objectStore(VALUES).delete(id);
@@ -90,7 +115,7 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
   const anchorId = (accountId: string, teamId: string) => `anchor\0${accountId}\0${teamId}`;
   const vaultAnchorId = (accountId: string, teamId: string) => `vault-anchor\0${accountId}\0${teamId}`;
 
-  return {
+  const store: BrowserLocalKeyStore = {
     async getDevice(accountId): Promise<LocalDevice | null> {
       const reader = await get(deviceId(accountId), "local-device-key", [accountId]);
       if (!reader) return null;
@@ -109,7 +134,11 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
       reader.end();
       return version;
     },
-    setAccountKeyVersion: (accountId, version) => put(versionId(accountId), "local-account-version", [accountId], u32(version)),
+    setAccountKeyVersion(accountId, version) {
+      return advance(versionId(accountId), version, () => store.getAccountKeyVersion(accountId), () =>
+        put(versionId(accountId), "local-account-version", [accountId], u32(version)),
+      );
+    },
 
     async getAnchor(accountId, teamId): Promise<LocalAnchor | null> {
       const reader = await get(anchorId(accountId, teamId), "local-anchor", [accountId, teamId]);
@@ -118,8 +147,11 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
       reader.end();
       return anchor;
     },
-    setAnchor: (accountId, teamId, anchor) =>
-      put(anchorId(accountId, teamId), "local-anchor", [accountId, teamId], enc(u32(anchor.version), bytes(anchor.hash))),
+    setAnchor(accountId, teamId, anchor) {
+      return advance(anchorId(accountId, teamId), anchor.version, async () => (await store.getAnchor(accountId, teamId))?.version ?? null, () =>
+        put(anchorId(accountId, teamId), "local-anchor", [accountId, teamId], enc(u32(anchor.version), bytes(anchor.hash))),
+      );
+    },
     deleteAnchor: (accountId, teamId) => remove(anchorId(accountId, teamId)),
 
     async getVaultAnchor(accountId, teamId): Promise<LocalAnchor | null> {
@@ -129,8 +161,11 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
       reader.end();
       return anchor;
     },
-    setVaultAnchor: (accountId, teamId, anchor) =>
-      put(vaultAnchorId(accountId, teamId), "local-vault-anchor", [accountId, teamId], enc(u32(anchor.version), bytes(anchor.hash))),
+    setVaultAnchor(accountId, teamId, anchor) {
+      return advance(vaultAnchorId(accountId, teamId), anchor.version, async () => (await store.getVaultAnchor(accountId, teamId))?.version ?? null, () =>
+        put(vaultAnchorId(accountId, teamId), "local-vault-anchor", [accountId, teamId], enc(u32(anchor.version), bytes(anchor.hash))),
+      );
+    },
     deleteVaultAnchor: (accountId, teamId) => remove(vaultAnchorId(accountId, teamId)),
 
     async clear(accountId) {
@@ -138,6 +173,7 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
       await remove(...keys.filter((k) => k.split("\0")[1] === accountId));
     },
   };
+  return store;
 }
 
 /** Generated once per browser profile; the first writer wins when two tabs race. */

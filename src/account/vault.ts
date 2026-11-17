@@ -265,25 +265,31 @@ export class Vault {
     const { wrap } = read;
     const account = { accountId: this.accountId, version, key: await openWithPin(this.#ports, wrap, pin, "unlock") };
 
-    const { ops, device } = await this.#registration(account);
-    const { argon2, oprf } = this.#ports.settings;
-    const kdf = wrap.kdf!;
-    // The key id is the settings', never the server's (D-53).
-    const outdated = kdf.opslimit < argon2.write.opslimit || kdf.memlimit < argon2.write.memlimit || (oprf.writeKeyId !== null && kdf.oprfKeyId !== oprf.writeKeyId);
-    if (ops.length > 0) await commit(this.#ports, ops);
-    if (outdated && !this.#upgradeFailure) {
-      try {
-        // Written apart from the registration: a refused write fails the upgrade, never the unlock (review 049 G).
-        await commit(this.#ports, replaceWrap(await pinWrap(this.#ports, account, pin)));
-      } catch (error) {
-        // The PIN was verified: only the upgrade failed, so the unlock stands with the old wrap; it is
-        // reported, and not tried again here, so it never spends an evaluation per unlock (§5.4).
-        if (!isConvoyError(error)) throw error;
-        this.#upgradeFailure = error;
+    // Until the vault holds it, a failure wipes the opened key (review 057 E).
+    try {
+      const { ops, device } = await this.#registration(account);
+      const { argon2, oprf } = this.#ports.settings;
+      const kdf = wrap.kdf!;
+      // The key id is the settings', never the server's (D-53).
+      const outdated = kdf.opslimit < argon2.write.opslimit || kdf.memlimit < argon2.write.memlimit || (oprf.writeKeyId !== null && kdf.oprfKeyId !== oprf.writeKeyId);
+      if (ops.length > 0) await commit(this.#ports, ops);
+      if (outdated && !this.#upgradeFailure) {
+        try {
+          // Written apart from the registration: a refused write fails the upgrade, never the unlock (review 049 G).
+          await commit(this.#ports, replaceWrap(await pinWrap(this.#ports, account, pin)));
+        } catch (error) {
+          // The PIN was verified: only the upgrade failed, so the unlock stands with the old wrap; it is
+          // reported, and not tried again here, so it never spends an evaluation per unlock (§5.4).
+          if (!isConvoyError(error)) throw error;
+          this.#upgradeFailure = error;
+        }
       }
+      await this.#keepDevice(device);
+      await this.#open(account);
+    } catch (error) {
+      this.#ports.suite.wipe(account.key);
+      throw error;
     }
-    await this.#keepDevice(device);
-    await this.#open(account);
   }
 
   /**
@@ -314,10 +320,16 @@ export class Vault {
       suite.wipe(recoveryKey, signing.secretKey);
     }
     const account = { accountId: this.accountId, version, key };
-    const { ops, device } = await this.#registration(account);
-    if (ops.length > 0) await commit(this.#ports, ops);
-    await this.#keepDevice(device);
-    await this.#open(account);
+    // Until the vault holds it, a failure wipes the opened key (review 057 E).
+    try {
+      const { ops, device } = await this.#registration(account);
+      if (ops.length > 0) await commit(this.#ports, ops);
+      await this.#keepDevice(device);
+      await this.#open(account);
+    } catch (error) {
+      suite.wipe(key);
+      throw error;
+    }
     await this.changePin(newPin, { phrase });
   }
 

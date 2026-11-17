@@ -92,22 +92,30 @@ export interface LocalAnchor {
   readonly hash: Uint8Array;
 }
 
-/** The vault's half of device-local state (§12). A value that can't be read back must throw, never read as absent. */
+/**
+ * The vault's half of device-local state (§12). A value that can't be read back must throw, never read as absent.
+ * `setAccountKeyVersion`, `setVaultAnchor` and `setAnchor` only advance: when the stored value's version is at or
+ * above the new one, they keep it, and the compare and the write are one step for every context sharing the store,
+ * so two contexts racing can't lower it (review 057 B). To lower one on purpose, delete it first.
+ */
 export interface DeviceKeyStore {
   getDevice(accountId: string): Promise<LocalDevice | null>;
   setDevice(accountId: string, device: LocalDevice): Promise<void>;
   deleteDevice(accountId: string): Promise<void>;
   getAccountKeyVersion(accountId: string): Promise<number | null>;
+  /** Advances only (above). */
   setAccountKeyVersion(accountId: string, version: number): Promise<void>;
   /** The vault's own anchor for a team, apart from the sessions' (D-54). */
   getVaultAnchor(accountId: string, teamId: string): Promise<LocalAnchor | null>;
+  /** Advances only (above). */
   setVaultAnchor(accountId: string, teamId: string, anchor: LocalAnchor): Promise<void>;
   deleteVaultAnchor(accountId: string, teamId: string): Promise<void>;
 }
 
-/** The team sessions' half: each team's anchor (SP-07). Same rule on unreadable values. */
+/** The team sessions' half: each team's anchor (SP-07). Same rules on unreadable values and on advancing. */
 export interface AnchorStore {
   getAnchor(accountId: string, teamId: string): Promise<LocalAnchor | null>;
+  /** Advances only (`DeviceKeyStore`). */
   setAnchor(accountId: string, teamId: string, anchor: LocalAnchor): Promise<void>;
   deleteAnchor(accountId: string, teamId: string): Promise<void>;
 }

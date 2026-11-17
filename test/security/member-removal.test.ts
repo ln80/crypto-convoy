@@ -1,5 +1,6 @@
 /**
  * SP-06: A removed member can't open items encrypted after a rotation.
+ * SP-07: the removing owner never writes below the version it wrote (review 057 C).
  * Threats: TH-14.
  */
 import { vaultInternals } from "../../src/account/vault.js";
@@ -60,5 +61,14 @@ describe("SP-06: a removed member can't open what comes after the rotation", () 
     const bob = await members.bob!.vault.openTeam("team-1");
     expect(bob.state).toBe("ready");
     expect(read(await (await bob.openItem("while-away")).part(0, content.get("while-away", 0)))).toBe("gap");
+  });
+
+  it("the removing owner's session refuses a chain served below the version it wrote (review 057 C)", async () => {
+    const { members, aliceTeam } = await team("bob");
+    const before = aliceTeam.currentVersion;
+    // The server stores the rotation, then serves the chain below it.
+    members.alice!.store.onCommit(() => void members.alice!.store.rollback("team-1", before));
+    await expect(aliceTeam.owner().remove(["bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "rollback" });
+    expect(aliceTeam.state).toBe("unverified");
   });
 });

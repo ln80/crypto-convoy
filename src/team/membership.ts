@@ -130,6 +130,7 @@ function statusOf(snapshot: MembershipSnapshot, accountId: string, newest: Membe
   if (!newest) return "no-keys";
   const held = snapshot.holders.filter((h) => h.accountId === accountId).map((h) => h.memberKeysVersion);
   if (held.includes(newest.memberKeysVersion)) return "approved";
+  // Only newer keys are a re-key; the snapshot refuses a held version the list hides (review 057 A).
   if (held.length > 0) return "rekey-awaiting-approval";
   return snapshot.heldBefore.has(accountId) ? "outdated" : "awaiting-approval";
 }

@@ -1,6 +1,7 @@
 /**
  * Browser adapter storage (§3.7, D-08). SP-07: a stored anchor that can't be read is an error,
- * never read as absent. SP-10: the device key can't be copied off the device as a file.
+ * never read as absent, and versions and anchors only advance (review 057 B). SP-10: no script reads
+ * the device key or the wrapping key (the profile's files still hold them, §3.7).
  */
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
@@ -118,5 +119,29 @@ describe("IndexedDB LocalKeyStore", () => {
     vault.lock();
     await vault.unlock();
     expect((await vault.openTeam("team-1")).state).toBe("ready");
+  });
+
+  it("versions and anchors only advance, also when two writes race (review 057 B)", async () => {
+    const store = await createIndexedDbLocalKeyStore({ indexedDB: fresh() });
+    const anchor = (version: number) => ({ version, hash: new Uint8Array(32).fill(version) });
+    // Started in this order, both would read an empty slot and the lower write would land last.
+    await Promise.all([store.setAnchor("alice", "team-1", anchor(4)), store.setAnchor("alice", "team-1", anchor(3))]);
+    expect((await store.getAnchor("alice", "team-1"))?.version).toBe(4);
+    await Promise.all([store.setVaultAnchor("alice", "team-1", anchor(4)), store.setVaultAnchor("alice", "team-1", anchor(3))]);
+    expect((await store.getVaultAnchor("alice", "team-1"))?.version).toBe(4);
+    await Promise.all([store.setAccountKeyVersion("alice", 4), store.setAccountKeyVersion("alice", 3)]);
+    expect(await store.getAccountKeyVersion("alice")).toBe(4);
+    // Lowering on purpose deletes first.
+    await store.deleteAnchor("alice", "team-1");
+    await store.setAnchor("alice", "team-1", anchor(2));
+    expect((await store.getAnchor("alice", "team-1"))?.version).toBe(2);
+  });
+
+  it("serializes each slot's write through Web Locks when given them (review 057 B)", async () => {
+    const names: string[] = [];
+    const locks = { request: (name: string, task: () => Promise<unknown>) => (names.push(name), task()) } as unknown as Pick<LockManager, "request">;
+    const store = await createIndexedDbLocalKeyStore({ indexedDB: fresh(), locks });
+    await store.setAnchor("alice", "team-1", { version: 1, hash: new Uint8Array(32) });
+    expect(names).toEqual(["crypto-convoy:anchor\0alice\0team-1"]);
   });
 });

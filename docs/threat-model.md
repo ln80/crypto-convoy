@@ -614,7 +614,7 @@ Attack: opens the link.
 
 Impact: the shared item.
 
-Disposition: accepted (D-22): the link is the capability, for reading and, with whoever serves the record, for what other recipients of the link see: members refuse such a record (§7.3), and a streamed read only at the end of the part, after every chunk but the last (§3.4, SP-18), and expiry or one-time viewing are the integration's server-side controls. The library keeps the key out of what the server sees when the link carries it in the URL fragment under the share-link checklist ([scope.md](scope.md#what-the-integration-does)). The key does reach a server when the integration's own server sends the link (as in TH-21), or when an email security service rewrites links, fragment included.
+Disposition: accepted (D-22): the link is the capability, for reading and, with whoever serves the record, for what other recipients of the link see: members refuse such a record when they open it through their team session (§7.3), not through a link client (review 057 D), and a streamed read only at the end of the part, after every chunk but the last (§3.4, SP-18), and expiry or one-time viewing are the integration's server-side controls. The library keeps the key out of what the server sees when the link carries it in the URL fragment under the share-link checklist ([scope.md](scope.md#what-the-integration-does)). The key does reach a server when the integration's own server sends the link (as in TH-21), or when an email security service rewrites links, fragment included.
 
 ### TH-31: Anyone with an inbox link submits fake content
 
