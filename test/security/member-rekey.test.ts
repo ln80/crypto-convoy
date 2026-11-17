@@ -169,4 +169,12 @@ describe("SP-12: keys published under the account by someone else never block th
     }
     expect(await bob.vault.warnings()).toContainEqual({ code: "foreign-member-keys", teamIds: ["team-1"], action: "secureAccount" });
   });
+
+  it("a record listed far above the account's consecutive versions raises no foreign-keys warning a re-key can't clear (review 055 E)", async () => {
+    const { members } = await team("bob");
+    const bob = members.bob!;
+    const own = (await bob.store.get({ type: "member-keys", teamId: "team-1", accountId: "bob", memberKeysVersion: 1 })) as object;
+    bob.store.addToList({ type: "member-keys", teamId: "team-1" }, { ...own, memberKeysVersion: 99 });
+    expect((await bob.vault.warnings()).map((w) => w.code)).not.toContain("foreign-member-keys");
+  });
 });

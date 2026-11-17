@@ -91,7 +91,8 @@ export interface VaultWarning {
   readonly code: "recovery-not-set-up" | "pin-not-set-up" | "rekey-needed" | "foreign-member-keys" | "pin-upgrade-failed" | "recovery-key-mismatch";
   /**
    * For `rekey-needed`: teams whose member keys don't carry the current recovery key; re-key each with
-   * the phrase, whose key is taken as typed, never the stored one (D-56). For `foreign-member-keys`:
+   * the phrase, whose key is taken as typed, never the stored one (D-56), and with `oldPhrase`, the
+   * previous one, when the user still has it: that keeps the re-key proven (D-49, review 055 D). For `foreign-member-keys`:
    * teams with keys published under the account that this vault didn't make, or whose keys fail their
    * checks, which a withheld record causes too (D-43, D-58): someone likely holds the session; end other
    * sessions, then `secureAccount`. Only teams where the vault holds keys are listed (TH-37).

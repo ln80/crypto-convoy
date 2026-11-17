@@ -3,6 +3,7 @@ import type { Anchor } from "../encoding/link.js";
 import { ConvoyError, isConvoyError } from "../errors.js";
 import { checkId } from "../encoding/json.js";
 import { verifiedChain } from "../team/load.js";
+import { consecutiveVersions } from "../records/member-keys.js";
 import { callPort } from "../ports.js";
 import { openAccountKeyWrap, openRecoveryPublicKey } from "../records/account-key-wrap.js";
 import type { KeyPair, Suite } from "../suites/suite.js";
@@ -211,12 +212,11 @@ export async function teamsWithForeignKeys(ports: AccountPorts, account: OpenAcc
     }
     const [newest] = bundles;
     const published = await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId: account.accountId }));
-    const newer = published.some((json) => {
-      // An entry that isn't a record is something this vault didn't make: reported, never a crash (D-23, review 049 F).
-      if (typeof json !== "object" || json === null) return true;
-      const version = (json as { memberKeysVersion?: unknown }).memberKeysVersion;
-      return typeof version === "number" && newest !== undefined && version > newest.memberKeysVersion;
-    });
+    // Versions above the newest bundle, within the account's consecutive history: what this vault
+    // didn't make, garbled records included (D-58). A record listed above that history is left out,
+    // as everywhere else, so a re-key clears the warning (review 055 E).
+    const history = consecutiveVersions(published).get(account.accountId) ?? 0;
+    const newer = newest !== undefined && history > newest.memberKeysVersion;
     if (newer) foreign.push(teamId);
   }
   return foreign;

@@ -257,7 +257,9 @@ export async function exportBundles(ports: AccountPorts, account: OpenAccount, t
       // libsodium's Ed25519 secret key is seed ‖ public key.
       signingSeed: b.pairs.signing.secretKey.subarray(0, 32),
       encryptionSecretKey: b.pairs.encryption.secretKey,
-      floor: b.floor,
+      // The tip this export verified, whether or not the wrap's replace was written: a server that
+      // refuses that write can't send the receiver back below what the vault saw (review 055 A).
+      floor: { version: tip.version, hash: tipHash },
     })),
   );
 }

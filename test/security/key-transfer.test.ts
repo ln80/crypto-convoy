@@ -9,6 +9,7 @@ import { createTeamKeyReceiver } from "../../src/team/receiver.js";
 import { MemoryLocalKeyStore } from "../../src/testing/index.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
 import { TamperingStore } from "../support/fake-store.js";
+import { StoreConflictError } from "../../src/errors.js";
 import { forgeMemberKeys, strangerKeys } from "../support/forge.js";
 import { team } from "../support/teams.js";
 
@@ -74,6 +75,22 @@ describe("SP-02: a team's keys reach only the receiver that asked, for that team
     const session = await receiver.openTeam({ ...page, store }, transfer);
     expect(session.state).toBe("unverified");
     expect(session.failure).toEqual(expect.objectContaining({ reason: "key_mismatch" }));
+  });
+
+  it("SP-07: a transfer carries the tip the vault verified, even when the server refused the floor's write (review 055 A)", async () => {
+    const { w, members, aliceTeam } = await team("bob", "carol");
+    // alice rotates carol out: bob's vault must never let a page go below this version.
+    await aliceTeam.owner().rotate({ keep: ["alice", "bob"] });
+    const bob = members.bob!;
+    bob.store.onCommit((ops) => {
+      if (ops.some((op) => op.op === "replace" && op.key.type === "member-keys-wrap")) throw new StoreConflictError();
+    });
+    const receiver = await createTeamKeyReceiver("bob", "team-1");
+    const transfer = await bob.vault.exportTeamKeys("team-1", receiver.request);
+    const store = new TamperingStore(w.server.as("bob")).rollback("team-1", aliceTeam.currentVersion - 1);
+    const session = await receiver.openTeam({ store, anchors: new MemoryLocalKeyStore(), clock: w.clock }, transfer);
+    expect(session.state).toBe("unverified");
+    expect(session.failure).toEqual(expect.objectContaining({ reason: "rollback" }));
   });
 
   it("the vault refuses a malformed or low-order request", async () => {

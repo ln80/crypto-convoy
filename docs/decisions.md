@@ -550,7 +550,7 @@ Rejected:
 - Keeping two operations: users and integrations stop after the first, and the teams are re-keyed twice.
 - A new phrase on `rotate` as well: securing is the operation for a compromise; a rotation alone leaves member keys the thief may hold (SP-11).
 
-Consequence: one call ends a phrase leak: new account key, new phrase, other devices cut, every team re-keyed with a proof. The proof is still made with the leaked phrase, so a thief who publishes proven keys first races the user as in TH-41; ending the account's other sessions first removes the way to publish. A team that failed to re-key is retried with `rekey(teamId, { phrase, oldPhrase })`: the new phrase, whose key the new keys carry, and the **old** one, which still proves it (D-49, D-56).
+Consequence: one call ends a phrase leak where the thief hasn't won a round yet: new account key, new phrase, other devices cut, every team re-keyed with a proof. In a team where the thief's proven re-key was approved first, the held keys carry the thief's recovery key: the user's re-keys there read unproven and the thief's stay proven, until an owner approves the user's keys by hand (TH-41, review 055 B). The proof is still made with the leaked phrase, so a thief who publishes proven keys first races the user as in TH-41; ending the account's other sessions first removes the way to publish. A team that failed to re-key is retried with `rekey(teamId, { phrase, oldPhrase })`: the new phrase, whose key the new keys carry, and the **old** one, which still proves it (D-49, D-56).
 
 ## D-46: Every roster entry names published member keys
 
