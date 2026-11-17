@@ -39,15 +39,15 @@ Review 049 B: a removed owner with the server forks the chain for clients rooted
 
 ### 5. Recovery, `secureAccount` and re-keys (§5.6–§5.11, §6.8, D-49, D-56, D-58–D-60)
 
-`src/account/recovery.ts`, `rotation.ts`, `member-custody.ts` and `src/team/membership.ts`. Amended often (D-56, D-58, D-60), and the flows are long: rotate, re-key every team, report failures, retry with an old phrase. The recovery model covers the proof but not freshness (review 042 D): that `reconcile` never approves earlier proven keys again rests on `proofOf`'s version check alone. Partial failures (one team's re-key failing mid-way) and what each leaves for an attacker are the questions.
+`src/account/recovery.ts`, `rotation.ts`, `member-custody.ts` and `src/team/membership.ts`. Amended often (D-56, D-58, D-60), and the flows are long: rotate, re-key every team, report failures, retry with an old phrase. The recovery model covers the proof but not freshness (review 042 D): that `reconcile` never approves earlier proven keys again rests on `proofOf`'s version check alone. Partial failures (one team's re-key failing mid-way) and what each leaves for an attacker are the questions. Review 057 A confirmed the freshness gap: the owner's own approval and a human approval had no version check, so a server hiding the newest records rolled an account back to retired keys.
 
 ### 6. Races between devices
 
-Concurrent rotations, `reconcile` racing a re-key, two devices re-keying, `STALE_VERSION` and its single retry (§6.6, §6.9, D-64). Listed as not checked by reviews 013, 016, 022, 025, 037, 038 and 040; the tests use one in-memory store and serialised calls.
+Concurrent rotations, `reconcile` racing a re-key, two devices re-keying, `STALE_VERSION` and its single retry (§6.6, §6.9, D-64). Listed as not checked by reviews 013, 016, 022, 025, 037, 038 and 040; the tests use one in-memory store and serialised calls. Review 057 B found the first: two contexts' read-then-write of a local anchor, steered by the server's latency; the same shape on the vault anchor and the account version was read, not reproduced.
 
 ### 7. The browser adapter in real browsers
 
-`src/browser/`: IndexedDB key store, `take-link-key.ts` (link keys from the URL fragment). Tested in Node with a fake IndexedDB only. Questions: non-extractable storage, what survives a cleared site, the fragment's exposure (history, referrer, extensions).
+`src/browser/`: IndexedDB key store, `take-link-key.ts` (link keys from the URL fragment). Tested in Node with a fake IndexedDB only. Questions: non-extractable storage, what survives a cleared site, the fragment's exposure (history, referrer, extensions). Review 057 D: a non-extractable key's bytes likely sit in the profile's files, and `replaceState` likely leaves the fragment in the browser's history database; both need a real-browser check.
 
 ### 8. Side channels and memory
 
