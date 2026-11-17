@@ -43,7 +43,11 @@ Review 049 B: a removed owner with the server forks the chain for clients rooted
 
 ### 6. Races between devices
 
-Concurrent rotations, `reconcile` racing a re-key, two devices re-keying, `STALE_VERSION` and its single retry (§6.6, §6.9, D-64). Listed as not checked by reviews 013, 016, 022, 025, 037, 038 and 040; the tests use one in-memory store and serialised calls. Review 057 B found the first: two contexts' read-then-write of a local anchor, steered by the server's latency; the same shape on the vault anchor and the account version was read, not reproduced.
+Concurrent rotations, `reconcile` racing a re-key, two devices re-keying, `STALE_VERSION` and its single retry (§6.6, §6.9, D-64). Listed as not checked by reviews 013, 016, 022, 025, 037, 038 and 040; the tests use one in-memory store and serialised calls. Review 059 found two more: a rotation acknowledged but not stored (A), and a context writing below its device's anchor (B). Review 057 B found the first: two contexts' read-then-write of a local anchor, steered by the server's latency; the same shape on the vault anchor and the account version was read, not reproduced.
+
+### 6b. Suite binding
+
+Review 059 G: `v` and `suite` are bound by no signature, AD or record hash; payloads carry the protocol label and the chain's record hash excludes `suite`. Harmless with `cc1` alone; an auditor should check the binding a second suite will need.
 
 ### 7. The browser adapter in real browsers
 
