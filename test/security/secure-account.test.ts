@@ -3,6 +3,7 @@
  * PIN budget spent (D-40).
  * SP-12: keys a session thief published don't block its re-keys (D-43).
  * SP-11: securing with a new phrase retires the leaked one (D-45).
+ * SP-11: every team the rotation re-wraps is re-keyed (review 059 C); a duplicated wrap is refused (review 059 D).
  * Threats: TH-10, TH-11, TH-12, TH-44, TH-47.
  */
 import { describe, expect, it } from "vitest";
@@ -230,5 +231,32 @@ describe("SP-11 / SP-23: secureAccount reports the product's teams whose keys we
     const bob = members.bob!;
     await expect(bob.vault.secureAccount({ phrase: bob.recoveryPhrase, teamIds: [""] })).rejects.toEqual(code("MALFORMED_RECORD"));
     expect(await bob.store.getAccountKeyVersion("bob")).toBe(1);
+  });
+
+  it("re-keys every team the rotation re-wrapped, also one the server hid from the first listing (review 059 C)", async () => {
+    const w = world();
+    const alice = await w.account("alice");
+    await alice.vault.createTeam("team-1");
+    const list = alice.store.list.bind(alice.store);
+    let wrapLists = 0;
+    alice.store.list = async (query) => {
+      const records = await list(query);
+      return query.type === "member-keys-wrap" && wrapLists++ === 0 ? records.filter((r) => (r as { teamId: string }).teamId !== "team-1") : records;
+    };
+    expect(await alice.vault.secureAccount({ phrase: alice.recoveryPhrase, newPin: "2222" })).toEqual({ rekeyed: ["team-1"], failed: [] });
+  });
+
+  it("a wrap listed twice is refused, never deleted by the vault, and securing still runs (review 059 D)", async () => {
+    const w = world();
+    const alice = await w.account("alice");
+    await alice.vault.createTeam("team-1");
+    const own = (await alice.store.list({ type: "member-keys-wrap", accountId: "alice", accountKeyVersion: 1 }))[0]!;
+    alice.store.addToList({ type: "member-keys-wrap" }, own);
+    const deletes: unknown[] = [];
+    alice.store.onCommit((ops) => deletes.push(...ops.filter((op) => op.op === "delete" || op.op === "replace")));
+    const session = await alice.vault.openTeam("team-1");
+    expect(session.state).toBe("unverified");
+    expect(deletes).toEqual([]);
+    expect(await alice.vault.secureAccount({ phrase: alice.recoveryPhrase, newPin: "2222" })).toEqual({ rekeyed: ["team-1"], failed: [] });
   });
 });

@@ -18,7 +18,7 @@ export async function rotateAccount(
   ports: AccountPorts,
   current: OpenAccount,
   input: { phrase: string; newPhrase?: string; newPin?: string },
-): Promise<{ account: OpenAccount }> {
+): Promise<{ account: OpenAccount; teams: string[] }> {
   const { suite, deviceKeys } = ports;
   const { accountId } = current;
   // An open vault alone can't rotate (D-41): the current phrase proves the account, and is kept.
@@ -27,12 +27,22 @@ export async function rotateAccount(
 
   const next: OpenAccount = { accountId, version: current.version + 1, key: suite.randomBytes(suite.sizes.key) };
   const ops: WriteOp[] = [];
+  const teams = new Set<string>();
 
   // Every wrap that opens, unchecked against its published keys: opening the team checks them, and a
   // rotation can't then be blocked by a planted bundle, nor made to drop a real one (D-58).
+  const seen = new Set<string>();
   for (const { wrap, bundle } of await openedWraps(ports, current)) {
     const context = { accountId, teamId: wrap.teamId, memberKeysVersion: wrap.memberKeysVersion, accountKeyVersion: next.version };
+    // A wrap listed twice is re-wrapped once (review 059 D): the batch would otherwise create one identity twice.
+    const identity = `${wrap.teamId}\0${wrap.memberKeysVersion}`;
+    if (seen.has(identity)) {
+      suite.wipe(bundle.signingSeed, bundle.encryptionSecretKey);
+      continue;
+    }
+    seen.add(identity);
     const rewrapped = createMemberKeysWrap(suite, context, next.key, bundle);
+    teams.add(wrap.teamId);
     suite.wipe(bundle.signingSeed, bundle.encryptionSecretKey);
     ops.push({ op: "create", key: { type: "member-keys-wrap", ...context }, record: memberKeysWrapToJson(rewrapped) });
   }
@@ -45,5 +55,6 @@ export async function rotateAccount(
 
   await commit(ports, ops);
   await callPort(() => deviceKeys.setAccountKeyVersion(accountId, next.version));
-  return { account: next };
+  // The teams re-wrapped, from this one listing: `secureAccount` re-keys exactly these (review 059 C).
+  return { account: next, teams: [...teams] };
 }

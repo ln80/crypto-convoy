@@ -3,7 +3,7 @@ import { trustFailure } from "../errors.js";
 import type { WriteOp } from "../ports.js";
 import type { SignerRef } from "../records/common.js";
 import { keysHash, type MemberKeys } from "../records/member-keys.js";
-import { createTeamKeyVersion, teamKeyVersionToJson, type TeamKeyVersion } from "../records/team-key-version.js";
+import { createTeamKeyVersion, recordHash, teamKeyVersionToJson, type TeamKeyVersion } from "../records/team-key-version.js";
 import type { Suite } from "../suites/suite.js";
 import type { TeamPorts } from "./context.js";
 
@@ -45,7 +45,7 @@ export function versionOp(
   ownerIds: readonly string[],
   recipients: readonly Recipient[],
   signer: Signer,
-): WriteOp {
+): { op: WriteOp; hash: Uint8Array } {
   const owners = ownerIds.map((accountId) => {
     const recipient = recipients.find((r) => r.accountId === accountId);
     // New owners must be members holding the current version (§6.7 step 1).
@@ -64,5 +64,7 @@ export function versionOp(
     teamKey: nextKey,
     previousKey: currentKey,
   });
-  return { op: "create", key: { type: "team-key-version", teamId: current.teamId, version: record.version }, record: teamKeyVersionToJson(record) };
+  const op: WriteOp = { op: "create", key: { type: "team-key-version", teamId: current.teamId, version: record.version }, record: teamKeyVersionToJson(record) };
+  // The record's hash, so the writer can check it was the record stored (review 059 A).
+  return { op, hash: recordHash(record) };
 }

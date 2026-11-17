@@ -24,3 +24,7 @@ A suite bundles every primitive of a protocol version; records name it in `suite
 ## Done when
 
 - `suiteFor(newId)` works, `CURRENT_SUITE` is unchanged in the first release, vectors and cohabitation tests pass, the protocol and decisions are updated, and `npm run check:spec` passes.
+
+## Before a second suite
+
+Nothing signs, wraps or hashes a record's `v` or `suite`: payloads carry the protocol label, and the chain's record hash excludes `suite` (review 059 G). Harmless with `cc1` alone; a second suite must bind its id, so a server can't relabel a record's suite.

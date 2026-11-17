@@ -427,12 +427,16 @@ export class Vault {
       if (input.newPhrase !== undefined && (pending === null || !samePhrase(this.#ports.suite, input.newPhrase, pending))) throw new ConvoyError("WRONG_CREDENTIAL");
       const anchors = new Map(Object.entries(input.anchors ?? {}).map(([teamId, anchor]) => [teamId, decodeAnchor(anchor)]));
       const listed = productTeams(input.teamIds);
-      // Listed before anything is written, so a store error writes nothing; a rotation re-wraps the same teams (§5.11, D-58).
+      // Listed before anything is written, so a store error writes nothing; the teams the rotation re-wraps are added after it (§5.11, D-58, review 059 C).
       const teams = await accountTeams(this.#ports, current);
       if (input.newPin !== undefined) await this.#refuseCurrentPin(current, input.newPin);
       const pin = input.newPin !== undefined ? { newPin: input.newPin } : {};
       const phrases = input.newPhrase !== undefined ? { phrase: input.phrase, newPhrase: pending! } : { phrase: input.phrase };
-      const { account } = await rotateAccount(this.#ports, current, { ...pin, ...phrases });
+      const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases });
+      const { account } = rotated;
+      // Every team the rotation re-wrapped is re-keyed, whatever the first listing showed: one hidden
+      // from it would keep the copied keys with no report (review 059 C).
+      for (const teamId of rotated.teams) if (!teams.includes(teamId)) teams.push(teamId);
       this.lock();
       this.#account = account;
       this.#recoveryMismatch = false;

@@ -51,6 +51,8 @@ export interface SessionInternals {
   markUnverified(error: ConvoyError): ConvoyError;
   /** Reloads and verifies the team after a write (§6.1). */
   reload(): Promise<void>;
+  /** Reloads first when this device's anchor is above the session's version: another context saw newer state (§7.1). */
+  catchUp(): Promise<void>;
 }
 
 const INTERNALS = new WeakMap<TeamSession, SessionInternals>();
@@ -93,6 +95,7 @@ export class TeamSession {
       ownerSigner: () => this.#ownerSigner(),
       ownKeys: () => this.#bundles.map((b) => b.published),
       guard: (run) => this.#guard(run),
+      catchUp: () => this.#catchUp(),
       markUnverified: (error) => this.#markUnverified(error),
       reload: () => this.#load(),
     });
@@ -275,6 +278,8 @@ export class TeamSession {
    * (§7.1, §7.4). Throws `NOT_GRANTED`, `STALE_VERSION`.
    */
   async #atCurrentVersion<T>(write: (version: number) => Promise<T>): Promise<T> {
+    this.#writeVersion();
+    await this.#catchUp();
     const version = this.#writeVersion();
     try {
       return await write(version);
@@ -284,6 +289,16 @@ export class TeamSession {
       if (this.currentVersion === version) throw error;
       return write(this.#writeVersion());
     }
+  }
+
+  /**
+   * Never writes below this device's anchor: another context of the device may have verified a newer
+   * version, and the server may accept a stale write (review 059 B). Reloads, which verifies the chain
+   * from that anchor too (§6.1), so the session then stands at or above it, or is `unverified`.
+   */
+  async #catchUp(): Promise<void> {
+    const anchor = await callPort(() => this.#ports.anchors.getAnchor(this.accountId, this.teamId));
+    if (anchor && anchor.version > this.currentVersion) await this.#load();
   }
 
   /** Writes need the current version (§7.1). Throws `NOT_GRANTED`. */

@@ -321,6 +321,12 @@ export class TeamOwner {
     reconcile?: { removals: number },
   ): Promise<{ version: number; recipients: string[]; dropped: string[] } | null> {
     const core = this.#core;
+    // Built on the newest version this device verified, never below it (review 059 B): one another
+    // context saw is a conflict, as if the server had refused the write (STALE_VERSION, §6.6 step 5).
+    const before = core.current().version;
+    core.ownerSigner();
+    await core.catchUp();
+    if (core.current().version !== before) throw new ConvoyError("STALE_VERSION");
     const signer = core.ownerSigner();
     const current = core.current();
     const kept = (await this.#holders()).filter((h) => h.accountId === core.accountId || options.keep.includes(h.accountId));
@@ -335,18 +341,25 @@ export class TeamOwner {
     const { suite } = core.ports;
     const nextKey = suite.randomBytes(suite.sizes.key);
     const currentKey = await core.teamKey(current.version);
+    const written = current.version + 1;
+    let hash: Uint8Array;
     try {
       const version = versionOp(core.ports, current, core.currentHash(), currentKey, nextKey, owners, recipients, signer);
+      hash = version.hash;
       // One record, roster included: a rotation is never half done (§6.6 step 5, D-34).
-      await commitTeam(core.ports.store, [version]);
+      await commitTeam(core.ports.store, [version.op]);
     } finally {
       suite.wipe(nextKey);
     }
     await core.reload();
     // The session must stand on the version it wrote: a server serving the chain below it would keep
     // this owner writing under the key a removed member holds (review 057 C).
-    if (core.current().version < current.version + 1) throw core.markUnverified(trustFailure("rollback"));
-    return { version: current.version + 1, recipients: recipients.map((r) => r.accountId), dropped };
+    if (core.current().version < written) throw core.markUnverified(trustFailure("rollback"));
+    // And on the record it wrote: a server that stored another record there, after acknowledging this
+    // one, would have the call report a change that never happened (review 059 A).
+    const stored = core.current().version === written ? core.currentHash() : (await core.chainFrom(written)).hashes.get(written);
+    if (!stored || !suite.equal(stored, hash)) throw core.markUnverified(trustFailure("chain_conflict"));
+    return { version: written, recipients: recipients.map((r) => r.accountId), dropped };
   }
 }
 

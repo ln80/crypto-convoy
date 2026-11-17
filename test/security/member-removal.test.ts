@@ -1,6 +1,7 @@
 /**
  * SP-06: A removed member can't open items encrypted after a rotation.
- * SP-07: the removing owner never writes below the version it wrote (review 057 C).
+ * SP-07: the removing owner never writes below the version it wrote (review 057 C), nor reports a
+ * rotation the server didn't store (review 059 A); no context writes below its device's anchor (review 059 B).
  * Threats: TH-14.
  */
 import { vaultInternals } from "../../src/account/vault.js";
@@ -70,5 +71,43 @@ describe("SP-06: a removed member can't open what comes after the rotation", () 
     members.alice!.store.onCommit(() => void members.alice!.store.rollback("team-1", before));
     await expect(aliceTeam.owner().remove(["bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "rollback" });
     expect(aliceTeam.state).toBe("unverified");
+  });
+
+  it("a rotation the server acknowledges without storing is refused when another record holds that version (review 059 A)", async () => {
+    const { members, aliceTeam } = await team("bob", "carol");
+    await aliceTeam.owner().setOwners(["alice", "carol"]);
+    const carol = members.carol!;
+    const carolTeam = await carol.vault.openTeam("team-1");
+    // alice writes the next version; carol's session, on another device, hasn't seen it.
+    await aliceTeam.owner().rotate({ keep: ["bob", "carol"] });
+    // The server acknowledges carol's removal of bob without storing it.
+    const real = carol.store.inner;
+    carol.store.inner = {
+      get: (key) => real.get(key),
+      list: (query) => real.list(query),
+      getAccountKeyVersion: (accountId) => real.getAccountKeyVersion(accountId),
+      commit: async () => {},
+    };
+    await expect(carolTeam.owner().remove(["bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "chain_conflict" });
+    expect(carolTeam.state).toBe("unverified");
+  });
+
+  it("a context behind its device's anchor catches up before it writes (review 059 B)", async () => {
+    const { members, aliceTeam } = await team("bob", "carol");
+    const carol = members.carol!;
+    const stale = await carol.vault.openTeam("team-1");
+    await aliceTeam.owner().remove(["bob"]);
+    // Another context of carol's device verifies the removal: the device anchor moves to it.
+    const fresh = await carol.vault.openTeam("team-1");
+    expect(fresh.currentVersion).toBeGreaterThan(stale.currentVersion);
+    const attempts: number[] = [];
+    carol.store.onCommit((ops) => {
+      for (const op of ops) if (op.op === "create" && op.key.type === "item") attempts.push((op.record as { teamKeyVersion: number }).teamKeyVersion);
+    });
+    const draft = stale.beginItem();
+    draft.addPart(new TextEncoder().encode("new"));
+    await draft.seal("after-removal");
+    // Never tried below the anchor, so a server accepting stale writes gets none.
+    expect(attempts).toEqual([fresh.currentVersion]);
   });
 });

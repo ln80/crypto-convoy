@@ -1,6 +1,6 @@
 // Member keys live under the account key, so creating and opening them runs in the vault (§5.8, §5.9).
 import type { Anchor } from "../encoding/link.js";
-import { ConvoyError, StoreConflictError, isConvoyError } from "../errors.js";
+import { ConvoyError, StoreConflictError, isConvoyError, trustFailure } from "../errors.js";
 import { decodeRequest, sealTransfer } from "../records/transfer.js";
 import { loadChain } from "../team/load.js";
 import { callPort, type WriteOp } from "../ports.js";
@@ -49,6 +49,8 @@ export async function openBundles(ports: AccountPorts, account: OpenAccount, tea
     .sort((a, b) => b.wrap.memberKeysVersion - a.wrap.memberKeysVersion);
   const bundles: MemberBundle[] = [];
   try {
+    // One wrap per version: the server listing one twice would have the clean-up delete the live one (review 059 D, §4.3).
+    if (opened.some((o, i) => i > 0 && o.wrap.memberKeysVersion === opened[i - 1]!.wrap.memberKeysVersion)) throw trustFailure("key_mismatch");
     for (const { wrap, bundle } of opened) {
       const json = await callPort(() => store.get({ type: "member-keys", teamId, accountId, memberKeysVersion: wrap.memberKeysVersion }));
       const published = parseMemberKeys(json, { teamId, accountId, memberKeysVersion: wrap.memberKeysVersion });

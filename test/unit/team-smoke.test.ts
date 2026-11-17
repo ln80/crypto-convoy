@@ -30,5 +30,6 @@ describe("team lifecycle", () => {
     expect(carol.state).toBe("ready");
     expect(carol.currentVersion).toBe(4);
     expect(await sessionInternals(carol).teamKey(1)).toEqual(await sessionInternals(aliceAgain).teamKey(1));
-  });
+    // A full scenario with Argon2 at its floor: more than the unit default when run beside the security project.
+  }, 30_000);
 });
