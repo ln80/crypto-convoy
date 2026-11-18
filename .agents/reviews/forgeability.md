@@ -2,7 +2,7 @@
 
 Every value a component of the library accepts from outside itself: who can produce it, what authenticates it, and what happens when it is missing or stale. Kept by the `adversarial` and `design` modes of [protocol-review](../skills/protocol-review/SKILL.md).
 
-**Status:** seeded from the specs at `19de2d5` (after plan 010); checked against the code by reviews 006 (`3dc80a4`), 009 (`225392a`), 013 (`d889a7c`) 016 (`7ffd023`), 025 (`81b60c3`) 037 (`093bd1e`), 041 (`7369ded`) 057 (`acb5e1f`), 059 (`4864001`) and 061 (`6dd5fd5`) and 063 (`8dc3a5b`) and 065 (`0e52013`) and 067 (`4734534`), all `adversarial`; `team-state` rows marked retired after plan 026 (D-66). A row is a finding when someone in "Who can produce it" shouldn't, and "Authenticated by" doesn't stop them.
+**Status:** seeded from the specs at `19de2d5` (after plan 010); checked against the code by reviews 006 (`3dc80a4`), 009 (`225392a`), 013 (`d889a7c`) 016 (`7ffd023`), 025 (`81b60c3`) 037 (`093bd1e`), 041 (`7369ded`) 057 (`acb5e1f`), 059 (`4864001`) and 061 (`6dd5fd5`) and 063 (`8dc3a5b`) and 065 (`0e52013`) and 067 (`4734534`) and 069 (`9ee7e76`), all `adversarial`; `team-state` rows marked retired after plan 026 (D-66). A row is a finding when someone in "Who can produce it" shouldn't, and "Authenticated by" doesn't stop them.
 
 Actors: A1 data thief, A2 server, A3 network, A4 removed member, A5 member, A6 owner key, A7 device, A8 credential, A9 injected script, A10 outsider, A11 session. "Integration" means a value the integration hands the library.
 
