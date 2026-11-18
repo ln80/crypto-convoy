@@ -35,6 +35,7 @@ import {
   samePhrase,
   teamsWithForeignKeys,
   teamsWithOldRecoveryKey,
+  heldVersion,
   type RekeyReport,
 } from "./recovery.js";
 import { rotateAccount } from "./rotation.js";
@@ -432,7 +433,9 @@ export class Vault {
       if (input.newPin !== undefined) await this.#refuseCurrentPin(current, input.newPin);
       const pin = input.newPin !== undefined ? { newPin: input.newPin } : {};
       const phrases = input.newPhrase !== undefined ? { phrase: input.phrase, newPhrase: pending! } : { phrase: input.phrase };
-      const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases });
+      const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases }, (teamId, floor) =>
+        heldVersion(this.#ports, this.accountId, teamId, floor, anchors.get(teamId)),
+      );
       const { account } = rotated;
       // Every team the rotation re-wrapped is re-keyed, whatever the first listing showed: one hidden
       // from it would keep the copied keys with no report (review 059 C).
@@ -643,10 +646,11 @@ export class Vault {
   async leaveTeam(teamId: string): Promise<void> {
     checkId(teamId);
     const account = this.#requireAccount();
-    const owners = await currentOwners(this.#ports, account, teamId);
+    // One listing for the check and the deletes: a server hiding the wraps from the check only would drop its roots (review 065 C).
+    const bundles = await openBundles(this.#ports, account, teamId);
+    const owners = await currentOwners(this.#ports, account, teamId, bundles);
     // A listed owner steps down first (setOwners without it): owners never leave the list behind them (D-65).
     if (owners.includes(this.accountId)) throw new ConvoyError("LAST_OWNER");
-    const bundles = await openBundles(this.#ports, account, teamId);
     await commit(this.#ports, [
       ...bundles.map((b) => ({
         op: "delete" as const,

@@ -62,10 +62,16 @@ export class Draft<SealArgs extends unknown[], Result> {
   addPartStream(content: AsyncIterable<Uint8Array>, options: PartOptions = {}): AsyncIterable<Uint8Array> {
     const index = this.#next(options);
     this.#streaming = true;
-    return this.#encryptStream(this.#key, index, content, ({ size, hash }) => {
+    const stream = this.#encryptStream(this.#key, index, content, ({ size, hash }) => {
       this.#manifest.push(entry(index, size, hash, options));
       this.#streaming = false;
     });
+    const draft = this;
+    return (async function* () {
+      // The key is read on the first chunk: once discarded, it is wiped, and the part would be under zeros (review 065 B).
+      if (draft.#closed) throw new Error("crypto-convoy: the draft is sealed or discarded");
+      yield* stream;
+    })();
   }
 
   /** A keyed reference for a part's plaintext, safe to send to a server (§3.9, SP-21). */

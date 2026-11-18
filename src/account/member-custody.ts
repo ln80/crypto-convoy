@@ -270,8 +270,7 @@ export async function exportBundles(ports: AccountPorts, account: OpenAccount, t
 }
 
 /** The owners of the newest verified version, read in the vault for the last-owner rule (§5.9). */
-export async function currentOwners(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<string[]> {
-  const bundles = await openBundles(ports, account, teamId);
+export async function currentOwners(ports: AccountPorts, account: OpenAccount, teamId: string, bundles: readonly MemberBundle[]): Promise<string[]> {
   const vault = await vaultAnchorOf(ports, account.accountId, teamId);
   const chain = await loadChain(ports, account.accountId, teamId, bundles, vault ? [vault] : []);
   return chain.records.at(-1)!.owners.map((o) => o.accountId);

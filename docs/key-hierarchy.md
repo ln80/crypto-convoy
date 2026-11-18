@@ -346,7 +346,7 @@ Two cases:
 
 1. Open the current `accountKey`.
 2. The user enters the recovery phrase (D-41), and optionally a new PIN (one server evaluation, D-40).
-3. Generate the next `accountKey` version and re-wrap every member keys bundle under it.
+3. Generate the next `accountKey` version and re-wrap every member keys bundle under it; `secureAccount` leaves out each team's pending re-keys (§5.11).
 4. Store the current-device wrap, the recovery wrap, and the new PIN wrap if a PIN was entered; switch the account to the new version in one atomic step. Without a PIN, the account has none until the user sets one (D-40).
 5. The server stops serving every record of the old version and archives it (rule 7, D-42). Other devices register again after a PIN or phrase unlock.
 

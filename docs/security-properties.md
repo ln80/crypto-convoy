@@ -93,6 +93,7 @@ Property: after a rotation that excludes a member, nothing that member holds (ol
 Limits:
 - **Until a later rotation lists them.** If the member receives a later version again, the chain (D-07) gives them every earlier version too, including those created while they were excluded.
 - **Old inboxes.** Inboxes created before the rotation keep their key pair (TH-30, D-20).
+- **Writes refused as stale.** A session that hasn't seen the rotation writes at the version before it; the server refuses it, and the retry wraps the same item key at the new version (§7.1, D-37). The refused record, under a key the removed member holds, reached the server: with the server or its logs, the removed member opens that item, as with a hidden rotation (TH-05, review 065 D).
 
 Assumptions: AS-01. The rotation leaves the removed member out: rotations take an explicit list of accounts to keep, and `reconcile` keeps only active accounts (SP-22), so this is the default unless the integration lists the member (protocol §6.6). Writers use the new version (SP-07).
 
@@ -370,12 +371,13 @@ Property: `reconcile` (D-31) gives a team key version only to accounts that alre
 
 Limits:
 - The active list comes from the integration. An account the integration wrongly lists as active, and that still holds the current version, keeps it; one wrongly left out loses access until an owner approves it again.
-- The caller's own re-key is approved for keys its vault holds and its recovery key proves: custody and the phrase, not authorship. Whoever holds the account key (TH-12) can wrap a bundle the vault then holds, but can't prove it without the phrase; an owner approving its own unproven keys by hand trusts that it made them (AS-06, review 063 A).
+- The caller's own re-key is approved for keys its vault holds and its recovery key proves: custody and the phrase, not authorship. Whoever holds the account key (TH-12) can wrap a bundle the vault then holds, but can't prove one it made without the phrase; an owner approving its own unproven keys by hand trusts that it made them (AS-06, review 063 A). A proof doesn't show the keys are the account's newest: `secureAccount` never re-wraps a pending re-key, so a copy of one isn't held after it (review 065 A); a copy taken from a session context, with the server hiding the newer re-key, is approved, the member's or owner's own devices showing a version they don't hold (TH-13). An owner's `reconcile` approves a member's proven re-key the server lists as newest, so the same pair can have a member's copied pending re-key approved over a hidden newer one; the member's device that made the newer one isn't `ready` until it is approved.
 
 Assumptions: AS-01. An owner runs `reconcile` with the integration's active list.
 
 Verification:
-- `test/security/reconcile.test.ts`: a removed member listed as active again doesn't get the version back; an inactive holder is rotated out; unproven re-keys, other owners' re-keys, inactive owners and joins are returned as needing a human; the caller's own re-key is approved when its session holds the keys and they are proven, never when they were published by someone else, and an unproven one is left to a human (D-47, review 063 A); a dry run writes nothing. A member publishing newer proven keys during `reconcile` keeps the version with the keys it holds, and the inactive holder is still removed (D-64).
+- `test/security/reconcile.test.ts`: a removed member listed as active again doesn't get the version back; an inactive holder is rotated out; unproven re-keys, other owners' re-keys, inactive owners and joins are returned as needing a human; the caller's own re-key is approved when its session holds the keys and they are proven, never when they were published by someone else, and an unproven one is left to a human (D-47, review 063 A); a dry run writes nothing.
+- `test/security/secure-account.test.ts`: a proven re-key copied while pending, the new keys hidden after `secureAccount`, is never approved as the owner's own; a member's copy approved over a hidden newer one leaves the member's securing device not `ready` (review 065 A). A member publishing newer proven keys during `reconcile` keeps the version with the keys it holds, and the inactive holder is still removed (D-64).
 - `test/properties/reconcile.properties.test.ts`: for any snapshot, the plan gives the new version to no account outside the rule above.
 - `formal/recovery.spthy`: lemma `proof_needs_the_phrase` (Tamarin, `npm run check:formal`, plan 027).
 

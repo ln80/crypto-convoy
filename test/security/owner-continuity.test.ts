@@ -72,4 +72,29 @@ describe("SP-16: a listed owner steps down before leaving (D-65, review 032 C)",
     expect(aliceTeam.currentVersion).toBe(3);
     expect(aliceTeam.state).toBe("ready");
   });
+
+  it("wraps hidden from the owner check only never make a listed owner leave (review 065 C)", async () => {
+    const { members, aliceTeam, w } = await team("bob");
+    await aliceTeam.owner().setOwners(["bob"], { keep: ["bob"] });
+    const bob = members.bob!;
+    await bob.vault.openTeam("team-1");
+    const device = await w.device("bob");
+    await device.vault.recover(bob.recoveryPhrase, "1111");
+    // The first wrap listing is empty, and the chain stops before bob owned the team.
+    const store = device.store;
+    const list = store.list.bind(store);
+    let first = true;
+    store.list = async (query) => {
+      if (first && query.type === "member-keys-wrap") {
+        first = false;
+        return [];
+      }
+      return list(query);
+    };
+    store.rollback("team-1", 2);
+    await device.vault.leaveTeam("team-1").catch(() => undefined);
+    store.list = list;
+    store.reset();
+    expect((await bob.vault.openTeam("team-1")).state).toBe("ready");
+  });
 });

@@ -68,7 +68,7 @@ const value = await opened.part(0, () => yourApi.download(id, 0));
 for await (const chunk of opened.partStream(1, () => yourApi.downloadStream(id, 1))) { /* … */ }
 ```
 
-`part` is buffered: all of it or an error. A part above `settings.maxBufferedSize` (default 64 MiB) is refused before your fetcher is called. `partStream` yields authenticated chunks and ends with an error if the content is incomplete; discard what you received in that case. A read still waiting for its fetcher when you `close()` the item fails with `DECRYPTION_FAILED`: don't report that one as tampering (review 063 C).
+`part` is buffered: all of it or an error. A part above `settings.maxBufferedSize` (default 64 MiB) is refused before your fetcher is called. `partStream` yields authenticated chunks and ends with an error if the content is incomplete; discard what you received in that case. A read still waiting for its fetcher when you `close()` the item fails with `DECRYPTION_FAILED`: don't report that one as tampering (review 063 C). A `partStream` already reading keeps reading after `close()`. A source you pass to `addPartStream` must hand over a new buffer for each chunk: one it reuses changes what is encrypted (review 065 D).
 
 A link holder gets the key from the fragment (`takeLinkKey()`) and the item's key record from you, by whatever route you choose: `linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord)`.
 
@@ -128,7 +128,7 @@ It rotates out holders no longer active (never owners), approves re-keys proven 
 | **Hand over or add an owner** | `owner.setOwners([...])`: a rotation with the new owner list; keeps every holder |
 | **Single owner warning** | Add a co-owner with `setOwners`: a team whose only owner loses every credential is frozen (TH-18) |
 
-Every access change is a rotation (D-37), so the team key version moves often. `draft.seal` and `createInbox` retry once by themselves when it moved; `STALE_VERSION` after that means the id is taken or writes keep racing.
+Every access change is a rotation (D-37), so the team key version moves often. `draft.seal` and `createInbox` retry once by themselves when it moved; `STALE_VERSION` after that means the id is taken or writes keep racing; after a seal that failed with `STORE_ERROR`, the id may be taken by that seal itself, whose response was lost: open it before sealing again under another id, which would give two items one key (review 065 D). After `session.close()`, the session's `state` still reads as before, and its calls fail (`DECRYPTION_FAILED`, `MALFORMED_RECORD`): open the team again instead.
 
 ### Errors
 

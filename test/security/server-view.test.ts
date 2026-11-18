@@ -1,6 +1,6 @@
 /**
  * SP-01: The server never holds a key that opens items.
- * SP-01: a draft is closed while it seals (review 063 B).
+ * SP-01: a draft is closed while it seals (review 063 B); a stream never starts once its draft is discarded (review 065 B).
  * Threats: TH-01, TH-29.
  */
 import { vaultInternals } from "../../src/account/vault.js";
@@ -81,5 +81,22 @@ describe("SP-01: no key that opens items, and no plaintext, in the key store or 
     expect(item.parts).toHaveLength(1);
     const other = await aliceTeam.openItem("z");
     expect(new TextDecoder().decode(await other.part(0, content.fetcher("z", 0)))).toBe("kept");
+  });
+
+  it("a streamed part not yet read when its draft is discarded never encrypts under the wiped key (review 065 B)", async () => {
+    const { aliceTeam } = await team("bob");
+    async function* source() {
+      yield text("streamed secret");
+    }
+    const draft = aliceTeam.beginItem();
+    const stream = draft.addPartStream(source());
+    draft.discard();
+    const chunks: Uint8Array[] = [];
+    await expect(
+      (async () => {
+        for await (const chunk of stream) chunks.push(chunk);
+      })(),
+    ).rejects.toThrow(/sealed or discarded/);
+    expect(chunks).toEqual([]);
   });
 });
