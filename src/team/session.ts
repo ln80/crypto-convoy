@@ -70,6 +70,7 @@ export class TeamSession {
   /** Roots the opener adds: in the vault's context, the vault's own anchor (D-54). */
   readonly #extraRoots: readonly Anchor[];
   #state: AccessState = "not-joined";
+  #closed = false;
   #failure: ConvoyError | undefined;
   #chain: VerifiedChain | undefined;
   #own: OwnAccess | undefined;
@@ -336,8 +337,13 @@ export class TeamSession {
     return this.currentVersion;
   }
 
-  /** Forgets this team's keys (best effort). */
+  /** Forgets this team's keys (best effort); every later call throws (review 069 C). */
   close(): void {
+    this.#closed = true;
+    this.#forgetKeys();
+  }
+
+  #forgetKeys(): void {
     for (const key of this.#keys.values()) this.#ports.suite.wipe(key);
     this.#keys.clear();
   }
@@ -373,7 +379,7 @@ export class TeamSession {
     this.#ownerChanges.push(...chain.ownerChanges.filter((c) => !known.has(c.version)));
     const knownMembers = new Set(this.#memberChanges.map((c) => c.version));
     this.#memberChanges.push(...chain.memberChanges.filter((c) => !knownMembers.has(c.version)));
-    this.close();
+    this.#forgetKeys();
     this.#own = own ?? undefined;
     if (own) this.#keys.set(own.teamKeyVersion, own.teamKey);
     this.#state = own && own.teamKeyVersion === this.currentVersion ? "ready" : "pending";
@@ -384,11 +390,13 @@ export class TeamSession {
     // Sticky for the session: tampering or a bug, never retried automatically (§9).
     this.#state = "unverified";
     this.#failure = error;
-    this.close();
+    this.#forgetKeys();
     return error;
   }
 
   #requireUsable() {
+    // A programming error, as a locked vault's: a closed session never refills its keys (review 069 C).
+    if (this.#closed) throw new Error("crypto-convoy: the session is closed");
     if (this.#state === "unverified") throw this.#failure!;
   }
 

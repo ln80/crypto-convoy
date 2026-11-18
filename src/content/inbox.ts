@@ -16,7 +16,7 @@ import {
 import type { WireRecord } from "../ports.js";
 import type { ContentPorts } from "./context.js";
 import { Draft } from "./draft.js";
-import { OpenedSubmission } from "./opened.js";
+import { OpenedSubmission, withKeyCopy } from "./opened.js";
 import { commitContent } from "./store.js";
 import { checkId } from "../encoding/json.js";
 
@@ -80,7 +80,8 @@ export function openSubmissionRecord(
       envelope.manifest,
       ports.settings.maxBufferedSize,
       (entry, ciphertext) => openSubmissionPart(record, envelope, entry, ciphertext),
-      (entry, source) => openSubmissionPartStream(record, envelope, entry, source),
+      (entry, source) =>
+        withKeyCopy((k) => ports.suite.wipe(k), envelope.contentKey, (contentKey) => openSubmissionPartStream(record, { ...envelope, contentKey }, entry, source)),
       () => ports.suite.wipe(envelope.contentKey),
     );
   } finally {

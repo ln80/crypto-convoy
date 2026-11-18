@@ -97,4 +97,16 @@ describe("SP-16: a listed owner steps down before leaving (D-65, review 032 C)",
     store.reset();
     expect((await bob.vault.openTeam("team-1")).state).toBe("ready");
   });
+
+  it("leaveTeam with every wrap hidden is refused, and keeps the device's anchors (review 069 C)", async () => {
+    const { members } = await team("bob");
+    const bob = members.bob!;
+    await bob.vault.openTeam("team-1");
+    const anchor = await bob.localKeys.getAnchor("bob", "team-1");
+    bob.store.hideInList({ type: "member-keys-wrap" }, { teamId: "team-1" });
+    await expect(bob.vault.leaveTeam("team-1")).rejects.toEqual(expect.objectContaining({ code: "NOT_GRANTED" }));
+    expect(await bob.localKeys.getAnchor("bob", "team-1")).toEqual(anchor);
+    bob.store.reset();
+    expect((await bob.vault.openTeam("team-1")).state).toBe("ready");
+  });
 });

@@ -2,6 +2,7 @@
  * SP-01: The server never holds a key that opens items.
  * SP-01: a draft is closed while it seals (review 063 B); a stream never starts once its draft is discarded (review 065 B).
  * SP-01: `close()` while a write awaits its team key never stores a record under a wiped key (review 067 B).
+ * SP-01: `lock()` while a vault call runs never wraps keys under a wiped account key (review 069 A); a part stream started before `close()` keeps its key (review 069 B); a closed session stays closed (review 069 C).
  * Threats: TH-01, TH-29.
  */
 import { vaultInternals } from "../../src/account/vault.js";
@@ -15,6 +16,10 @@ import { team, keysHandle } from "../support/teams.js";
 import { replacePhrase } from "../support/fixtures.js";
 import { openItemKey, parseItem } from "../../src/records/item.js";
 import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
+import { parseMemberKeysWrap, unwrapMemberKeys } from "../../src/records/member-keys-wrap.js";
+import { encryptItemPartStream } from "../../src/records/item.js";
+import { cc1 } from "../../src/suites/cc1/index.js";
+import { world } from "../support/fixtures.js";
 
 /** Lets `depth` microtasks run. */
 async function ticks(depth: number): Promise<void> {
@@ -146,6 +151,99 @@ describe("SP-01: no key that opens items, and no plaintext, in the key store or 
     const item = await bob.openItem("before");
     expect(new TextDecoder().decode(await item.part(0, content.fetcher("before", 0)))).toBe("history");
   }, 120000);
+
+  it("lock() or a second unlock at any point of a vault call never wraps keys under the wiped account key (review 069 A)", async () => {
+    const w = await world();
+    const zeros = new Uint8Array(32);
+    const opensUnderZeros = async (store: { list: (q: never) => Promise<unknown[]> }, accountId: string, version: number) => {
+      let count = 0;
+      for (const json of await store.list({ type: "member-keys-wrap", accountId, accountKeyVersion: version } as never)) {
+        try {
+          unwrapMemberKeys(parseMemberKeysWrap(json, { accountId, accountKeyVersion: version }), zeros);
+          count++;
+        } catch {
+          // Doesn't open under zeros: as it should.
+        }
+      }
+      return count;
+    };
+    for (let depth = 0; depth < 24; depth++) {
+      const a = await w.account(`lock-${depth}`);
+      const made = await (async () => {
+        const created = a.vault.createTeam("team-1").then(() => true, () => false);
+        await ticks(depth);
+        a.vault.lock();
+        return created;
+      })();
+      expect(await opensUnderZeros(a.store, `lock-${depth}`, 1)).toBe(0);
+      // A rotation the user locked under: every team still re-wrapped, and the vault stays locked.
+      await a.vault.unlockWithPin(a.pin);
+      const rotated = a.vault.rotate({ phrase: a.recoveryPhrase, newPin: "9999" }).then(() => true, () => false);
+      await ticks(depth);
+      a.vault.lock();
+      if (await rotated) {
+        expect(a.vault.isUnlocked).toBe(false);
+        if (made) expect(await a.store.list({ type: "member-keys-wrap", accountId: `lock-${depth}`, accountKeyVersion: 2 })).not.toHaveLength(0);
+        expect(await opensUnderZeros(a.store, `lock-${depth}`, 2)).toBe(0);
+      }
+    }
+    // A second unlock while a call runs replaces the vault's account the same way.
+    for (let depth = 0; depth < 40; depth += 2) {
+      const b = await w.account(`unlock-${depth}`);
+      const unlocking = b.vault.unlockWithPin(b.pin).catch(() => undefined);
+      await ticks(depth);
+      await Promise.all([b.vault.createTeam("team-1").catch(() => undefined), unlocking]);
+      expect(await opensUnderZeros(b.store, `unlock-${depth}`, 1)).toBe(0);
+    }
+  }, 300000);
+
+  it("a part stream started before close() keeps its key: a stream the server built under zeros yields nothing (review 069 B)", async () => {
+    const { aliceTeam } = await team("bob");
+    const content = new ContentStore();
+    const big = new Uint8Array(4 * 1024 * 1024 + 1).fill(7);
+    const draft = aliceTeam.beginItem();
+    content.put("x", 0, draft.addPart(big));
+    await draft.seal("x");
+    async function* chosen() {
+      yield new Uint8Array(4 * 1024 * 1024 + 1).fill(0x41);
+    }
+    const forged: Uint8Array[] = [];
+    for await (const chunk of encryptItemPartStream(cc1, new Uint8Array(32), 0, chosen(), () => undefined)) forged.push(chunk);
+    for (const [ciphertext, expected] of [[forged, "DECRYPTION_FAILED"], [[content.get("x", 0)], "ok"]] as const) {
+      const item = await aliceTeam.openItem("x");
+      let release!: () => void;
+      const fetched = new Promise<void>((resolve) => (release = resolve));
+      const stream = item.partStream(0, async () => {
+        await fetched;
+        return (async function* () {
+          for (const c of ciphertext) yield c;
+        })();
+      });
+      const first = stream.next();
+      await ticks(2);
+      item.close();
+      release();
+      const yielded: Uint8Array[] = [];
+      const outcome = await (async () => {
+        const head = await first;
+        if (!head.done) yielded.push(head.value);
+        for await (const chunk of stream) yielded.push(chunk);
+        return "ok";
+      })().catch((error) => error.code);
+      expect(outcome).toBe(expected);
+      if (expected !== "ok") expect(yielded).toEqual([]);
+      else expect(yielded.reduce((n, c) => n + c.length, 0)).toBe(big.length);
+    }
+  }, 120000);
+
+  it("a closed session stays closed: no invite, write or rotation after close() (review 069 C)", async () => {
+    const { aliceTeam } = await team("bob");
+    const owner = aliceTeam.owner();
+    aliceTeam.close();
+    await expect(owner.createInvite()).rejects.toThrow(/closed/);
+    expect(() => aliceTeam.owner()).toThrow(/closed/);
+    expect(() => aliceTeam.beginItem()).toThrow(/closed/);
+  });
 });
 
 /** A copy of a team key, from a session that stays open. */

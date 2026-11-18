@@ -3,7 +3,7 @@ import { encryptItemPart, encryptItemPartStream, openManifest, openPart, openPar
 import type { ManifestEntry } from "../records/manifest.js";
 import type { ContentPorts } from "./context.js";
 import { Draft } from "./draft.js";
-import { OpenedItem } from "./opened.js";
+import { OpenedItem, withKeyCopy } from "./opened.js";
 
 /** Seals with the item's id. */
 export type ItemDraft = Draft<[itemId: string], void>;
@@ -35,7 +35,7 @@ export function openedItem(ports: ContentPorts, record: Item, itemKey: Uint8Arra
     manifest,
     ports.settings.maxBufferedSize,
     (entry, ciphertext) => openPart(record, itemKey, entry, ciphertext),
-    (entry, source) => openPartStream(record, itemKey, entry, source),
+    (entry, source) => withKeyCopy((k) => ports.suite.wipe(k), itemKey, (key) => openPartStream(record, key, entry, source)),
     () => ports.suite.wipe(itemKey),
   );
 }

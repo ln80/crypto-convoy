@@ -53,16 +53,18 @@ class Opened {
     return this.#open(entry, concat(...chunks));
   }
 
-  /** One part, streamed: authenticated chunks; ends with `DECRYPTION_FAILED` if incomplete. */
+  /**
+   * One part, streamed: authenticated chunks; ends with `DECRYPTION_FAILED` if incomplete. The stream
+   * takes its own copy of the key before waiting for the source: closing then never leaves it under a
+   * wiped key, which the server could encrypt chosen chunks for (review 069 B).
+   */
   async *partStream(index: number, source: PartSource): AsyncGenerator<Uint8Array, void, undefined> {
     const entry = this.#entry(index);
-    const resolved = typeof source === "function" ? await source() : source;
-    const iterable =
-      resolved instanceof Uint8Array
-        ? (async function* () {
-            yield resolved;
-          })()
-        : resolved;
+    const iterable = (async function* () {
+      const resolved = typeof source === "function" ? await source() : source;
+      if (resolved instanceof Uint8Array) yield resolved;
+      else yield* resolved;
+    })();
     yield* this.#openStream(entry, iterable);
   }
 
@@ -93,3 +95,15 @@ export class OpenedSubmission extends Opened {
 }
 
 export { Opened as OpenedItem };
+
+/** Runs a stream with its own copy of `key`, taken now and wiped when the stream ends (review 069 B). */
+export function withKeyCopy<T>(wipe: (key: Uint8Array) => void, key: Uint8Array, run: (copy: Uint8Array) => AsyncGenerator<T, void, undefined>): AsyncGenerator<T, void, undefined> {
+  const copy = key.slice();
+  return (async function* () {
+    try {
+      yield* run(copy);
+    } finally {
+      wipe(copy);
+    }
+  })();
+}

@@ -833,7 +833,7 @@ What a team session reports to the integration after loading (§6.1):
 | Code | Meaning | Retry? |
 | --- | --- | --- |
 | `MALFORMED_RECORD` | A record or link value has the wrong shape, or an argument is invalid (for example an owner left out of a rotation's `keep`). | No |
-| `UNSUPPORTED_VERSION` | Unknown `v` or `suite`: update the library. | No |
+| `UNSUPPORTED_VERSION` | Unknown `v` or `suite`: update the library. On an account-key wrap the library already reads, a session may have rewritten it: support restores it, and a device whose own wrap it is clears its local state (D-58, review 069 C). | No |
 | `TRUST_FAILURE` | A signature, owner rule, chain or context check failed in a record (a caller who simply isn't an owner gets `NOT_AN_OWNER`). Carries a `reason`: `bad_signature`, `not_an_owner`, `chain_conflict`, `rollback`, `context_mismatch`, `key_mismatch`. | No |
 | `DECRYPTION_FAILED` | Authenticated decryption failed: wrong key, tampered or truncated data. | No |
 | `WRONG_CREDENTIAL` | The PIN or recovery phrase didn't open the account key. | Yes, by the user |
@@ -918,7 +918,8 @@ vault.createTeam(teamId)                  // creator is the first owner; throws 
 vault.joinTeam(teamId, { invite?, anchor? }) // the invite from the link (D-68), or a bare anchor, checked first (§6.4, D-48); "pending" until approved
 vault.rekey(teamId, { phrase?, oldPhrase?, anchor? }) // new member keys; `phrase`: the current one, proven (§6.8); `oldPhrase`: signs instead (D-49, D-56);
                                           //   `anchor`: from an owner, the root for the new floor (D-54), also with no bundle (D-59)
-vault.leaveTeam(teamId)                   // throws LAST_OWNER for a listed owner: step down first (D-65)
+vault.leaveTeam(teamId)                   // throws LAST_OWNER for a listed owner: step down first (D-65); NOT_GRANTED with no wrap that opens, nothing deleted (review 069 C)
+vault.lock()                              // a call still running keeps the key it took and finishes; a rotation it finishes leaves the vault locked (review 069 A)
 vault.openTeam(teamId)                    → TeamSession   // same context
 vault.exportTeamKeys(teamId, request)     → transfer      // another context (§3.8)
 

@@ -145,6 +145,8 @@ export class Vault {
   readonly #ports: AccountPorts;
   readonly accountId: string;
   #account: OpenAccount | null = null;
+  /** Accounts the running calls hold, with how many hold each (review 069 A). */
+  readonly #holds = new Map<OpenAccount, number>();
   /** A phrase shown to the user and not yet confirmed (§5.10). Memory only. */
   #pendingPhrase: string | null = null;
   /** Set when a PIN wrap's upgrade failed: reported, and not tried again by this vault (§5.4). */
@@ -168,11 +170,49 @@ export class Vault {
     return this.#account;
   }
 
-  /** Forgets the account key (best-effort wipe). */
+  /**
+   * Forgets the account key (best-effort wipe). A call still running keeps the key it holds, and
+   * wipes it when it ends: wiping it under the call would wrap keys under zeros (review 069 A).
+   */
   lock(): void {
-    if (this.#account) this.#ports.suite.wipe(this.#account.key);
+    const account = this.#account;
     this.#account = null;
     this.#pendingPhrase = null;
+    if (account && !this.#holds.has(account)) this.#ports.suite.wipe(account.key);
+  }
+
+  /** The open account, held by the calling operation until it calls `#release`. */
+  #hold(account: OpenAccount = this.#requireAccount()): OpenAccount {
+    this.#holds.set(account, (this.#holds.get(account) ?? 0) + 1);
+    return account;
+  }
+
+  /** Ends a hold; the last one wipes an account the vault no longer holds (locked or replaced meanwhile). */
+  #release(account: OpenAccount): void {
+    const count = (this.#holds.get(account) ?? 1) - 1;
+    if (count > 0) {
+      this.#holds.set(account, count);
+      return;
+    }
+    this.#holds.delete(account);
+    if (account !== this.#account) this.#ports.suite.wipe(account.key);
+  }
+
+  async #use<T>(run: (account: OpenAccount) => Promise<T>): Promise<T> {
+    const account = this.#hold();
+    try {
+      return await run(account);
+    } finally {
+      this.#release(account);
+    }
+  }
+
+  /** After a rotation: the vault takes the new version, unless it was locked or unlocked again meanwhile. */
+  #replace(current: OpenAccount, next: OpenAccount): void {
+    if (this.#account !== current) return;
+    this.#account = next;
+    this.#pendingPhrase = null;
+    this.#recoveryMismatch = false;
   }
 
   /**
@@ -211,30 +251,34 @@ export class Vault {
    * credential), `MALFORMED_RECORD` (no credential), `PIN_NOT_SET_UP`, `PIN_RATE_LIMITED`, `STALE_VERSION`.
    */
   async confirmRecoveryPhrase(phrase: string, options: { currentPhrase?: string; currentPin?: string } = {}): Promise<RekeyReport> {
-    const account = this.#requireAccount();
-    const pending = this.#pendingPhrase;
-    if (pending === null || !samePhrase(this.#ports.suite, phrase, pending)) throw new ConvoyError("WRONG_CREDENTIAL");
-    // A wrap that doesn't parse or whose key can't be read is still replaced, never read (D-56).
-    const old = (await storedRecoveryKey(this.#ports, account)).present;
-    const { currentPhrase, currentPin } = options ?? {};
-    // Every setup needs a current credential: with no recovery wrap, the PIN; whoever deletes it chooses nothing (D-61).
-    if (!old || typeof currentPhrase !== "string") {
-      if (typeof currentPin !== "string") throw new ConvoyError("MALFORMED_RECORD");
-      await verifyPin(this.#ports, account, currentPin);
-    }
-    // The current phrase opens the recovery wrap; its own key signs, never the one the wrap names (D-56).
-    const signer = old && typeof currentPhrase === "string" ? (await typedPhrase(this.#ports, account, currentPhrase)).signing : undefined;
+    const account = this.#hold();
     try {
-      const wrap = recoveryWrap(this.#ports, account, pending);
-      const next = openRecoveryPublicKey(wrap, account.key);
-      // Listed before anything is written: a store error then writes nothing, and the pending phrase is kept (§5.6).
-      const teams = await teamsWithOldRecoveryKey(this.#ports, account, next);
-      await commit(this.#ports, old ? replaceWrap(wrap) : [createWrap(wrap)]);
-      this.#pendingPhrase = null;
-      this.#recoveryMismatch = false;
-      return await rekeyTeams(this.#ports, account, teams, next, signer);
+      const pending = this.#pendingPhrase;
+      if (pending === null || !samePhrase(this.#ports.suite, phrase, pending)) throw new ConvoyError("WRONG_CREDENTIAL");
+      // A wrap that doesn't parse or whose key can't be read is still replaced, never read (D-56).
+      const old = (await storedRecoveryKey(this.#ports, account)).present;
+      const { currentPhrase, currentPin } = options ?? {};
+      // Every setup needs a current credential: with no recovery wrap, the PIN; whoever deletes it chooses nothing (D-61).
+      if (!old || typeof currentPhrase !== "string") {
+        if (typeof currentPin !== "string") throw new ConvoyError("MALFORMED_RECORD");
+        await verifyPin(this.#ports, account, currentPin);
+      }
+      // The current phrase opens the recovery wrap; its own key signs, never the one the wrap names (D-56).
+      const signer = old && typeof currentPhrase === "string" ? (await typedPhrase(this.#ports, account, currentPhrase)).signing : undefined;
+      try {
+        const wrap = recoveryWrap(this.#ports, account, pending);
+        const next = openRecoveryPublicKey(wrap, account.key);
+        // Listed before anything is written: a store error then writes nothing, and the pending phrase is kept (§5.6).
+        const teams = await teamsWithOldRecoveryKey(this.#ports, account, next);
+        await commit(this.#ports, old ? replaceWrap(wrap) : [createWrap(wrap)]);
+        this.#pendingPhrase = null;
+        this.#recoveryMismatch = false;
+        return await rekeyTeams(this.#ports, account, teams, next, signer);
+      } finally {
+        if (signer) this.#ports.suite.wipe(signer.secretKey);
+      }
     } finally {
-      if (signer) this.#ports.suite.wipe(signer.secretKey);
+      this.#release(account);
     }
   }
 
@@ -340,15 +384,19 @@ export class Vault {
    * `STALE_VERSION`.
    */
   async changePin(newPin: string, credential: { currentPin: string } | { phrase: string }): Promise<void> {
-    const account = this.#requireAccount();
-    const { currentPin, phrase } = (credential ?? {}) as { currentPin?: unknown; phrase?: unknown };
-    if (typeof phrase === "string") await verifyPhrase(this.#ports, account, phrase);
-    else if (typeof currentPin === "string") await verifyPin(this.#ports, account, currentPin);
-    else throw new ConvoyError("MALFORMED_RECORD");
-    const wrap = await pinWrap(this.#ports, account, newPin);
-    // A live wrap is replaced, read or not: one that can't be read costs the PIN only (D-58).
-    const current = await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: account.version, method: "pin" });
-    await commit(this.#ports, current.state !== "absent" ? replaceWrap(wrap) : [createWrap(wrap)]);
+    const account = this.#hold();
+    try {
+      const { currentPin, phrase } = (credential ?? {}) as { currentPin?: unknown; phrase?: unknown };
+      if (typeof phrase === "string") await verifyPhrase(this.#ports, account, phrase);
+      else if (typeof currentPin === "string") await verifyPin(this.#ports, account, currentPin);
+      else throw new ConvoyError("MALFORMED_RECORD");
+      const wrap = await pinWrap(this.#ports, account, newPin);
+      // A live wrap is replaced, read or not: one that can't be read costs the PIN only (D-58).
+      const current = await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: account.version, method: "pin" });
+      await commit(this.#ports, current.state !== "absent" ? replaceWrap(wrap) : [createWrap(wrap)]);
+    } finally {
+      this.#release(account);
+    }
   }
 
   /**
@@ -356,30 +404,38 @@ export class Vault {
    * Names and dates are the integration's, keyed by `deviceId`, for display only.
    */
   async listDevices(): Promise<DeviceEntry[]> {
-    const account = this.#requireAccount();
-    const wraps = await callPort(() =>
-      this.#ports.store.list({ type: "account-key-wrap", accountId: this.accountId, accountKeyVersion: account.version }),
-    );
-    const expected = { accountId: this.accountId, accountKeyVersion: account.version };
-    const local = await callPort(() => this.#ports.deviceKeys.getDevice(this.accountId));
-    // A device wrap that doesn't parse is left out: it was never a device of the account's (D-58).
-    const deviceIds: string[] = [];
-    for (const json of wraps.filter((w) => (w as { method?: unknown }).method === "device")) {
-      try {
-        deviceIds.push(parseAccountKeyWrap(json, { ...expected, method: "device" }).deviceId!);
-      } catch (error) {
-        if (!isConvoyError(error)) throw error;
+    const account = this.#hold();
+    try {
+      const wraps = await callPort(() =>
+        this.#ports.store.list({ type: "account-key-wrap", accountId: this.accountId, accountKeyVersion: account.version }),
+      );
+      const expected = { accountId: this.accountId, accountKeyVersion: account.version };
+      const local = await callPort(() => this.#ports.deviceKeys.getDevice(this.accountId));
+      // A device wrap that doesn't parse is left out: it was never a device of the account's (D-58).
+      const deviceIds: string[] = [];
+      for (const json of wraps.filter((w) => (w as { method?: unknown }).method === "device")) {
+        try {
+          deviceIds.push(parseAccountKeyWrap(json, { ...expected, method: "device" }).deviceId!);
+        } catch (error) {
+          if (!isConvoyError(error)) throw error;
+        }
       }
+      return deviceIds.map((deviceId) => ({ deviceId, current: deviceId === local?.deviceId }));
+    } finally {
+      this.#release(account);
     }
-    return deviceIds.map((deviceId) => ({ deviceId, current: deviceId === local?.deviceId }));
   }
 
   /** Deletes a device's wrap: it can't unlock again (§5.5, SP-10). */
   async revokeDevice(deviceId: string): Promise<void> {
-    const account = this.#requireAccount();
-    await commit(this.#ports, [{ op: "delete", key: wrapKey({ accountId: this.accountId, accountKeyVersion: account.version, method: "device", deviceId }) }]);
-    const local = await callPort(() => this.#ports.deviceKeys.getDevice(this.accountId));
-    if (local?.deviceId === deviceId) await callPort(() => this.#ports.deviceKeys.deleteDevice(this.accountId));
+    const account = this.#hold();
+    try {
+      await commit(this.#ports, [{ op: "delete", key: wrapKey({ accountId: this.accountId, accountKeyVersion: account.version, method: "device", deviceId }) }]);
+      const local = await callPort(() => this.#ports.deviceKeys.getDevice(this.accountId));
+      if (local?.deviceId === deviceId) await callPort(() => this.#ports.deviceKeys.deleteDevice(this.accountId));
+    } finally {
+      this.#release(account);
+    }
   }
 
   /**
@@ -389,11 +445,15 @@ export class Vault {
    * `MALFORMED_RECORD` (no phrase).
    */
   async rotate(input: { phrase: string; newPin?: string }): Promise<void> {
-    const current = this.#requireAccount();
-    const { account } = await rotateAccount(this.#ports, current, input);
-    this.lock();
-    this.#account = account;
-    this.#recoveryMismatch = false;
+    const current = this.#hold();
+    try {
+      const { account } = await rotateAccount(this.#ports, current, input);
+      this.#hold(account);
+      this.#replace(current, account);
+      this.#release(account);
+    } finally {
+      this.#release(current);
+    }
   }
 
   /**
@@ -419,35 +479,43 @@ export class Vault {
     anchors?: Readonly<Record<string, string>>;
     teamIds?: readonly string[];
   }): Promise<RekeyReport> {
-    const current = this.#requireAccount();
-    // Checked by opening the recovery wrap, so a rewritten public key doesn't refuse the real phrase (D-56).
-    const signer = (await typedPhrase(this.#ports, current, input.phrase)).signing;
+    const current = this.#hold();
     try {
-      const pending = this.#pendingPhrase;
-      if (input.newPhrase !== undefined && (pending === null || !samePhrase(this.#ports.suite, input.newPhrase, pending))) throw new ConvoyError("WRONG_CREDENTIAL");
-      const anchors = new Map(Object.entries(input.anchors ?? {}).map(([teamId, anchor]) => [teamId, decodeAnchor(anchor)]));
-      const listed = productTeams(input.teamIds);
-      // Listed before anything is written, so a store error writes nothing; the teams the rotation re-wraps are added after it (§5.11, D-58, review 059 C).
-      const teams = await accountTeams(this.#ports, current);
-      if (input.newPin !== undefined) await this.#refuseCurrentPin(current, input.newPin);
-      const pin = input.newPin !== undefined ? { newPin: input.newPin } : {};
-      const phrases = input.newPhrase !== undefined ? { phrase: input.phrase, newPhrase: pending! } : { phrase: input.phrase };
-      const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases });
-      const { account } = rotated;
-      // Every team the rotation re-wrapped is re-keyed, whatever the first listing showed: one hidden
-      // from it would keep the copied keys with no report (review 059 C).
-      for (const teamId of rotated.teams) if (!teams.includes(teamId)) teams.push(teamId);
-      this.lock();
-      this.#account = account;
-      this.#recoveryMismatch = false;
-      // The new keys carry the typed phrase's key, the new one if given, never one read back; the proof is by the current one (D-45, D-56).
-      const next = input.newPhrase !== undefined ? phrasePublicKey(this.#ports, this.accountId, pending!) : signer.publicKey;
-      // Floors only where every root agrees, or from an owner's anchor: a planted floor fails its team (D-54).
-      // Teams the product lists with no wrap that opens: their keys were removed; reported, never skipped (D-60).
-      const missing = listed.filter((teamId) => !teams.includes(teamId));
-      return await rekeyTeams(this.#ports, account, teams, next, signer, anchors, missing);
+      // Checked by opening the recovery wrap, so a rewritten public key doesn't refuse the real phrase (D-56).
+      const signer = (await typedPhrase(this.#ports, current, input.phrase)).signing;
+      try {
+        const pending = this.#pendingPhrase;
+        if (input.newPhrase !== undefined && (pending === null || !samePhrase(this.#ports.suite, input.newPhrase, pending))) throw new ConvoyError("WRONG_CREDENTIAL");
+        const anchors = new Map(Object.entries(input.anchors ?? {}).map(([teamId, anchor]) => [teamId, decodeAnchor(anchor)]));
+        const listed = productTeams(input.teamIds);
+        // Listed before anything is written, so a store error writes nothing; the teams the rotation re-wraps are added after it (§5.11, D-58, review 059 C).
+        const teams = await accountTeams(this.#ports, current);
+        if (input.newPin !== undefined) await this.#refuseCurrentPin(current, input.newPin);
+        const pin = input.newPin !== undefined ? { newPin: input.newPin } : {};
+        const phrases = input.newPhrase !== undefined ? { phrase: input.phrase, newPhrase: pending! } : { phrase: input.phrase };
+        const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases });
+        const { account } = rotated;
+        // Every team the rotation re-wrapped is re-keyed, whatever the first listing showed: one hidden
+        // from it would keep the copied keys with no report (review 059 C).
+        for (const teamId of rotated.teams) if (!teams.includes(teamId)) teams.push(teamId);
+        // Held by this call until it ends: a lock meanwhile wipes it after the re-keys, never under them (review 069 A).
+        this.#hold(account);
+        this.#replace(current, account);
+        try {
+          // The new keys carry the typed phrase's key, the new one if given, never one read back; the proof is by the current one (D-45, D-56).
+          const next = input.newPhrase !== undefined ? phrasePublicKey(this.#ports, this.accountId, pending!) : signer.publicKey;
+          // Floors only where every root agrees, or from an owner's anchor: a planted floor fails its team (D-54).
+          // Teams the product lists with no wrap that opens: their keys were removed; reported, never skipped (D-60).
+          const missing = listed.filter((teamId) => !teams.includes(teamId));
+          return await rekeyTeams(this.#ports, account, teams, next, signer, anchors, missing);
+        } finally {
+          this.#release(account);
+        }
+      } finally {
+        this.#ports.suite.wipe(signer.secretKey);
+      }
     } finally {
-      this.#ports.suite.wipe(signer.secretKey);
+      this.#release(current);
     }
   }
 
@@ -492,45 +560,53 @@ export class Vault {
 
   /** What the user should act on (§12): recovery not set up, teams whose keys predate the current phrase. */
   async warnings(): Promise<VaultWarning[]> {
-    const account = this.#requireAccount();
-    const warnings: VaultWarning[] = [];
-    // No PIN wrap, or one that can't be read: set a PIN (D-40, D-58).
-    if ((await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: account.version, method: "pin" })).state !== "readable") {
-      warnings.push({ code: "pin-not-set-up", teamIds: [], action: "changePin" });
+    const account = this.#hold();
+    try {
+      const warnings: VaultWarning[] = [];
+      // No PIN wrap, or one that can't be read: set a PIN (D-40, D-58).
+      if ((await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: account.version, method: "pin" })).state !== "readable") {
+        warnings.push({ code: "pin-not-set-up", teamIds: [], action: "changePin" });
+      }
+      const recovery = await storedRecoveryKey(this.#ports, account);
+      // Added to the others, never instead of them: a session can delete the recovery wrap, and must not
+      // hide a theft signal that way (review 061 C).
+      if (!recovery.present) warnings.unshift({ code: "recovery-not-set-up", teamIds: [], action: "beginRecoverySetup" });
+      const foreign = await teamsWithForeignKeys(this.#ports, account);
+      // A team whose keys fail is answered with secureAccount, not rekey: listed once, under foreign keys (D-58).
+      // With a stored key that can't be read, which teams carry it can't be told: the mismatch is reported instead (D-56).
+      if (recovery.key) {
+        const stale = (await teamsWithOldRecoveryKey(this.#ports, account, recovery.key)).filter((teamId) => !foreign.includes(teamId));
+        if (stale.length > 0) warnings.push({ code: "rekey-needed", teamIds: stale, action: "rekey" });
+      }
+      // Keys this vault didn't make: someone holds the session or the old account key (D-54).
+      if (foreign.length > 0) warnings.push({ code: "foreign-member-keys", teamIds: foreign, action: "secureAccount" });
+      if (this.#upgradeFailure) {
+        const proof = isConvoyError(this.#upgradeFailure, "TRUST_FAILURE");
+        warnings.push({ code: "pin-upgrade-failed", teamIds: [], action: proof ? "report" : "changePin" });
+      }
+      // A recovery wrap that doesn't parse can't be checked against the phrase: a new setup with the PIN replaces it (D-58).
+      if (!recovery.present) return warnings;
+      if (!recovery.parsed) warnings.push({ code: "recovery-key-mismatch", teamIds: [], action: "beginRecoverySetup" });
+      else if (this.#recoveryMismatch || !recovery.key) warnings.push({ code: "recovery-key-mismatch", teamIds: [], action: "secureAccount" });
+      return warnings;
+    } finally {
+      this.#release(account);
     }
-    const recovery = await storedRecoveryKey(this.#ports, account);
-    // Added to the others, never instead of them: a session can delete the recovery wrap, and must not
-    // hide a theft signal that way (review 061 C).
-    if (!recovery.present) warnings.unshift({ code: "recovery-not-set-up", teamIds: [], action: "beginRecoverySetup" });
-    const foreign = await teamsWithForeignKeys(this.#ports, account);
-    // A team whose keys fail is answered with secureAccount, not rekey: listed once, under foreign keys (D-58).
-    // With a stored key that can't be read, which teams carry it can't be told: the mismatch is reported instead (D-56).
-    if (recovery.key) {
-      const stale = (await teamsWithOldRecoveryKey(this.#ports, account, recovery.key)).filter((teamId) => !foreign.includes(teamId));
-      if (stale.length > 0) warnings.push({ code: "rekey-needed", teamIds: stale, action: "rekey" });
-    }
-    // Keys this vault didn't make: someone holds the session or the old account key (D-54).
-    if (foreign.length > 0) warnings.push({ code: "foreign-member-keys", teamIds: foreign, action: "secureAccount" });
-    if (this.#upgradeFailure) {
-      const proof = isConvoyError(this.#upgradeFailure, "TRUST_FAILURE");
-      warnings.push({ code: "pin-upgrade-failed", teamIds: [], action: proof ? "report" : "changePin" });
-    }
-    // A recovery wrap that doesn't parse can't be checked against the phrase: a new setup with the PIN replaces it (D-58).
-    if (!recovery.present) return warnings;
-    if (!recovery.parsed) warnings.push({ code: "recovery-key-mismatch", teamIds: [], action: "beginRecoverySetup" });
-    else if (this.#recoveryMismatch || !recovery.key) warnings.push({ code: "recovery-key-mismatch", teamIds: [], action: "secureAccount" });
-    return warnings;
   }
 
   /** Creates a team with this account as its first owner (§6.3). Throws `STALE_VERSION` if it exists. */
   async createTeam(teamId: string): Promise<void> {
     checkId(teamId);
-    const account = this.#requireAccount();
-    const version = await nextMemberKeysVersion(this.#ports, account, teamId);
-    const { ops, floor } = newTeamOps(this.#ports, account, teamId, await recoveryPublicKey(this.#ports, account), version);
-    await commit(this.#ports, ops);
-    // The vault's anchor is the version it just wrote, never read back from the server.
-    await recordVaultAnchor(this.#ports, this.accountId, teamId, floor);
+    const account = this.#hold();
+    try {
+      const version = await nextMemberKeysVersion(this.#ports, account, teamId);
+      const { ops, floor } = newTeamOps(this.#ports, account, teamId, await recoveryPublicKey(this.#ports, account), version);
+      await commit(this.#ports, ops);
+      // The vault's anchor is the version it just wrote, never read back from the server.
+      await recordVaultAnchor(this.#ports, this.accountId, teamId, floor);
+    } finally {
+      this.#release(account);
+    }
   }
 
   /**
@@ -545,36 +621,40 @@ export class Vault {
    */
   async joinTeam(teamId: string, options: { anchor?: string; invite?: string } = {}): Promise<void> {
     checkId(teamId);
-    const account = this.#requireAccount();
-    const { suite } = this.#ports;
-    // Every link value is decoded before anything is derived or fetched (§8).
-    const bare = options.anchor !== undefined ? decodeAnchor(options.anchor) : undefined;
-    const invite = options.invite !== undefined ? decodeInvite(options.invite) : undefined;
-    let pair: KeyPair | undefined;
+    const account = this.#hold();
     try {
-      pair = invite ? suite.signingKeyPair(invite.seed) : undefined;
-      // The invite's and the bare anchors, and the vault's own anchor: a chain without all of them is refused (D-59).
-      const vault = await vaultAnchorOf(this.#ports, this.accountId, teamId);
-      const anchors = [...(invite ? [invite.anchor] : []), ...(bare ? [bare] : []), ...(vault ? [vault] : [])];
-      const [held] = await openBundles(this.#ports, account, teamId);
-      if (held) {
-        // With keys already, only check, against every root the vault holds: the floor too (D-59).
-        await verifiedChain(this.#ports, teamId, [...anchors, held.floor]);
-        return;
+      const { suite } = this.#ports;
+      // Every link value is decoded before anything is derived or fetched (§8).
+      const bare = options.anchor !== undefined ? decodeAnchor(options.anchor) : undefined;
+      const invite = options.invite !== undefined ? decodeInvite(options.invite) : undefined;
+      let pair: KeyPair | undefined;
+      try {
+        pair = invite ? suite.signingKeyPair(invite.seed) : undefined;
+        // The invite's and the bare anchors, and the vault's own anchor: a chain without all of them is refused (D-59).
+        const vault = await vaultAnchorOf(this.#ports, this.accountId, teamId);
+        const anchors = [...(invite ? [invite.anchor] : []), ...(bare ? [bare] : []), ...(vault ? [vault] : [])];
+        const [held] = await openBundles(this.#ports, account, teamId);
+        if (held) {
+          // With keys already, only check, against every root the vault holds: the floor too (D-59).
+          await verifiedChain(this.#ports, teamId, [...anchors, held.floor]);
+          return;
+        }
+        const recovery = await recoveryPublicKey(this.#ports, account);
+        const chain = await verifiedChain(this.#ports, teamId, anchors);
+        const tip = chain.records.at(-1)!;
+        // The ticket must come from an owner of the verified tip, before anything is written (§6.4).
+        if (invite && pair && !ticketSigner(suite, tip.owners, teamId, pair.publicKey, invite.ticketSignature, this.accountId)) throw trustFailure("bad_signature");
+        const floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
+        const proof = invite && pair ? { invite: { publicKey: pair.publicKey, secretKey: pair.secretKey, ticketSignature: invite.ticketSignature } } : {};
+        await commit(this.#ports, newMemberKeys(this.#ports, account, teamId, await nextMemberKeysVersion(this.#ports, account, teamId), { recoveryPublicKey: recovery, floor, ...proof }).ops);
+        await recordVaultAnchor(this.#ports, this.accountId, teamId, floor);
+      } finally {
+        // The seed lives only in the link: wiped on success and on failure (§6.4).
+        if (invite) suite.wipe(invite.seed);
+        if (pair) suite.wipe(pair.secretKey);
       }
-      const recovery = await recoveryPublicKey(this.#ports, account);
-      const chain = await verifiedChain(this.#ports, teamId, anchors);
-      const tip = chain.records.at(-1)!;
-      // The ticket must come from an owner of the verified tip, before anything is written (§6.4).
-      if (invite && pair && !ticketSigner(suite, tip.owners, teamId, pair.publicKey, invite.ticketSignature, this.accountId)) throw trustFailure("bad_signature");
-      const floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
-      const proof = invite && pair ? { invite: { publicKey: pair.publicKey, secretKey: pair.secretKey, ticketSignature: invite.ticketSignature } } : {};
-      await commit(this.#ports, newMemberKeys(this.#ports, account, teamId, await nextMemberKeysVersion(this.#ports, account, teamId), { recoveryPublicKey: recovery, floor, ...proof }).ops);
-      await recordVaultAnchor(this.#ports, this.accountId, teamId, floor);
     } finally {
-      // The seed lives only in the link: wiped on success and on failure (§6.4).
-      if (invite) suite.wipe(invite.seed);
-      if (pair) suite.wipe(pair.secretKey);
+      this.#release(account);
     }
   }
 
@@ -584,7 +664,7 @@ export class Vault {
    */
   async openTeam(teamId: string): Promise<TeamSession> {
     checkId(teamId);
-    return openSession(this.#ports, this.#requireAccount(), teamId);
+    return this.#use((account) => openSession(this.#ports, account, teamId));
   }
 
   /**
@@ -593,7 +673,7 @@ export class Vault {
    */
   async exportTeamKeys(teamId: string, request: string): Promise<string> {
     checkId(teamId);
-    return exportBundles(this.#ports, this.#requireAccount(), teamId, request);
+    return this.#use((account) => exportBundles(this.#ports, account, teamId, request));
   }
 
   /**
@@ -607,32 +687,36 @@ export class Vault {
    */
   async rekey(teamId: string, options: { phrase?: string; oldPhrase?: string; anchor?: string } = {}): Promise<void> {
     checkId(teamId);
-    const account = this.#requireAccount();
-    const { phrase, oldPhrase } = options;
-    if (oldPhrase !== undefined && phrase === undefined) throw malformed();
-    const ownerAnchor = options.anchor !== undefined ? decodeAnchor(options.anchor) : undefined;
-    let recovery: Uint8Array;
-    let signer: KeyPair | undefined;
-    if (phrase !== undefined) {
-      // The keys carry the typed phrase's key, never the one the wrap names (D-56).
-      const typed = await typedPhrase(this.#ports, account, phrase);
-      if (typed.mismatch) this.#recoveryMismatch = true;
-      recovery = typed.signing.publicKey;
-      if (oldPhrase === undefined) signer = typed.signing;
-      else {
-        // A retry after a replacement: the old phrase, which the team's held keys carry, signs (D-49).
-        this.#ports.suite.wipe(typed.signing.secretKey);
-        const carried = (await openBundles(this.#ports, account, teamId)).map((b) => b.published.recoveryPublicKey);
-        // With no bundle (a repair with an owner's anchor), nothing to check it against: owners check the proof (D-60).
-        signer = carried.length > 0 ? oldPhraseSigner(this.#ports, this.accountId, oldPhrase, carried) : recoverySigningKey(this.#ports, this.accountId, oldPhrase);
-      }
-    } else {
-      recovery = await recoveryPublicKey(this.#ports, account);
-    }
+    const account = this.#hold();
     try {
-      await rekeyTeam(this.#ports, account, teamId, recovery, signer, ownerAnchor);
+      const { phrase, oldPhrase } = options;
+      if (oldPhrase !== undefined && phrase === undefined) throw malformed();
+      const ownerAnchor = options.anchor !== undefined ? decodeAnchor(options.anchor) : undefined;
+      let recovery: Uint8Array;
+      let signer: KeyPair | undefined;
+      if (phrase !== undefined) {
+        // The keys carry the typed phrase's key, never the one the wrap names (D-56).
+        const typed = await typedPhrase(this.#ports, account, phrase);
+        if (typed.mismatch) this.#recoveryMismatch = true;
+        recovery = typed.signing.publicKey;
+        if (oldPhrase === undefined) signer = typed.signing;
+        else {
+          // A retry after a replacement: the old phrase, which the team's held keys carry, signs (D-49).
+          this.#ports.suite.wipe(typed.signing.secretKey);
+          const carried = (await openBundles(this.#ports, account, teamId)).map((b) => b.published.recoveryPublicKey);
+          // With no bundle (a repair with an owner's anchor), nothing to check it against: owners check the proof (D-60).
+          signer = carried.length > 0 ? oldPhraseSigner(this.#ports, this.accountId, oldPhrase, carried) : recoverySigningKey(this.#ports, this.accountId, oldPhrase);
+        }
+      } else {
+        recovery = await recoveryPublicKey(this.#ports, account);
+      }
+      try {
+        await rekeyTeam(this.#ports, account, teamId, recovery, signer, ownerAnchor);
+      } finally {
+        if (signer) this.#ports.suite.wipe(signer.secretKey);
+      }
     } finally {
-      if (signer) this.#ports.suite.wipe(signer.secretKey);
+      this.#release(account);
     }
   }
 
@@ -642,20 +726,26 @@ export class Vault {
    */
   async leaveTeam(teamId: string): Promise<void> {
     checkId(teamId);
-    const account = this.#requireAccount();
-    // One listing for the check and the deletes: a server hiding the wraps from the check only would drop its roots (review 065 C).
-    const bundles = await openBundles(this.#ports, account, teamId);
-    const owners = await currentOwners(this.#ports, account, teamId, bundles);
-    // A listed owner steps down first (setOwners without it): owners never leave the list behind them (D-65).
-    if (owners.includes(this.accountId)) throw new ConvoyError("LAST_OWNER");
-    await commit(this.#ports, [
-      ...bundles.map((b) => ({
-        op: "delete" as const,
-        key: { type: "member-keys-wrap" as const, accountId: this.accountId, teamId, memberKeysVersion: b.memberKeysVersion, accountKeyVersion: account.version },
-      })),
-    ]);
-    if (this.#ports.anchors) await callPort(() => this.#ports.anchors!.deleteAnchor(this.accountId, teamId));
-    await callPort(() => this.#ports.deviceKeys.deleteVaultAnchor(this.accountId, teamId));
+    const account = this.#hold();
+    try {
+      // One listing for the check and the deletes: a server hiding the wraps from the check only would drop its roots (review 065 C).
+      const bundles = await openBundles(this.#ports, account, teamId);
+      // Nothing to leave, or a server hiding every wrap: nothing is deleted, the anchors neither (review 069 C).
+      if (bundles.length === 0) throw new ConvoyError("NOT_GRANTED");
+      const owners = await currentOwners(this.#ports, account, teamId, bundles);
+      // A listed owner steps down first (setOwners without it): owners never leave the list behind them (D-65).
+      if (owners.includes(this.accountId)) throw new ConvoyError("LAST_OWNER");
+      await commit(this.#ports, [
+        ...bundles.map((b) => ({
+          op: "delete" as const,
+          key: { type: "member-keys-wrap" as const, accountId: this.accountId, teamId, memberKeysVersion: b.memberKeysVersion, accountKeyVersion: account.version },
+        })),
+      ]);
+      if (this.#ports.anchors) await callPort(() => this.#ports.anchors!.deleteAnchor(this.accountId, teamId));
+      await callPort(() => this.#ports.deviceKeys.deleteVaultAnchor(this.accountId, teamId));
+    } finally {
+      this.#release(account);
+    }
   }
 
   /** Registers this device unless it has a live wrap at the account's version (§5.5). */
