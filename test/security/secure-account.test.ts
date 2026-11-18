@@ -4,7 +4,7 @@
  * SP-12: keys a session thief published don't block its re-keys (D-43).
  * SP-11: securing with a new phrase retires the leaked one (D-45).
  * SP-11: every team the rotation re-wraps is re-keyed (review 059 C); a duplicated wrap is refused (review 059 D).
- * SP-23: after it, an owner's own approval counts only its newest bundle (review 061 A).
+ * SP-23: after it, an owner's own approval counts only its newest bundle (review 061 A), and reconcile only a proven one (review 063 A).
  * SP-11: a missing recovery wrap never hides the other warnings (review 061 C).
  * Threats: TH-10, TH-11, TH-12, TH-44, TH-46, TH-47.
  */
@@ -300,5 +300,24 @@ describe("SP-11 / SP-23: secureAccount reports the product's teams whose keys we
     const codes = (await bob.vault.warnings()).map((w) => w.code);
     expect(codes).toContain("recovery-not-set-up");
     expect(codes).toContain("foreign-member-keys");
+  });
+
+  it("after secureAccount, hiding the new wrap too never brings a thief's unproven keys back through reconcile (review 063 A)", async () => {
+    const { members, w } = await team("bob");
+    const alice = members.alice!;
+    await alice.vault.rekey("team-1"); // a thief's keys, with their wrap
+    const clean = await w.device("alice");
+    await clean.vault.recover(alice.recoveryPhrase, "1111");
+    await clean.vault.secureAccount({ phrase: alice.recoveryPhrase, newPin: "2222" });
+    // The server leaves the new wrap and keys out of lists: the session's newest bundle is the thief's.
+    clean.store.hideInList({ type: "member-keys-wrap" }, { memberKeysVersion: 3 });
+    clean.store.hideInList({ type: "member-keys" }, { accountId: "alice", memberKeysVersion: 3 });
+    const session = await clean.vault.openTeam("team-1");
+    expect(Math.max(...sessionInternals(session).ownKeys().map((k) => k.memberKeysVersion))).toBe(2);
+    const commits = clean.store.commits.length;
+    const report = await session.owner().reconcile(["alice", "bob"]);
+    expect(report.approvedRekeys).toEqual([]);
+    expect(report.needsHuman).toContainEqual(expect.objectContaining({ accountId: "alice", reason: "owner-rekey", proof: "none" }));
+    expect(clean.store.commits.length).toBe(commits);
   });
 });

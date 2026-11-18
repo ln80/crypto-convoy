@@ -104,11 +104,11 @@ describe("SP-22: reconcile only narrows access by itself", () => {
     expect(() => reloaded.owner()).toThrow(expect.objectContaining({ code: "NOT_AN_OWNER" }));
   });
 
-  it("D-47: the caller's own re-key is approved when its session holds the keys, in a single-owner team too", async () => {
+  it("D-47: the caller's own re-key is approved when its session holds the keys and they are proven, in a single-owner team too", async () => {
     const { members, aliceTeam } = await team("bob");
     const alice = members.alice!;
     const before = (await bundleOf(alice.vault)).published.signingPublicKey;
-    await alice.vault.rekey("team-1");
+    await alice.vault.rekey("team-1", { phrase: alice.recoveryPhrase });
     const session = await alice.vault.openTeam("team-1");
     expect(await session.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: aliceTeam.currentVersion + 1, approvedRekeys: ["alice"], needsHuman: [] });
     const seen = await members.bob!.vault.openTeam("team-1");
@@ -118,6 +118,17 @@ describe("SP-22: reconcile only narrows access by itself", () => {
     const current = await accessOf(alice.store, "alice", seen.currentVersion);
     expect(current).not.toBeNull();
     expect(Buffer.from((await bundleOf(alice.vault)).published.signingPublicKey).equals(Buffer.from(before))).toBe(false);
+  });
+
+  it("D-47: the caller's own unproven re-key is left to a human, who approves it by hand (review 063 A)", async () => {
+    const { members } = await team("bob");
+    const alice = members.alice!;
+    await alice.vault.rekey("team-1");
+    const session = await alice.vault.openTeam("team-1");
+    const report = await session.owner().reconcile(["alice", "bob"]);
+    expect(report).toMatchObject({ approvedRekeys: [], needsHuman: [{ accountId: "alice", reason: "owner-rekey", proof: "none" }] });
+    expect(report.rotatedTo).toBeUndefined();
+    expect(await session.owner().approve([report.needsHuman[0]!.keys!])).toMatchObject({ approved: ["alice"] });
   });
 
   it("D-47: keys published under the caller by someone else are left to a human", async () => {

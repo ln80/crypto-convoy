@@ -366,16 +366,16 @@ Related threats: TH-40.
 
 ### SP-22: Automatic owner actions never widen access
 
-Property: `reconcile` (D-31) gives a team key version only to accounts that already hold the current version with the same keys, to accounts whose re-key is proven by their recovery key (SP-23) and who aren't owners, and to the calling owner's own new keys when its session holds them (D-47). It never gives a version to a first-time joiner, to an account that held only an older version, to unproven keys, or to another owner's new keys. It never adds or removes an owner, and replaces only the caller's own owner key: an inactive owner is left to a human. Removing any other account from the active list leads to a rotation without it. Keys an account publishes while `reconcile` runs never stop its removals: that approval is left out and reported (D-64).
+Property: `reconcile` (D-31) gives a team key version only to accounts that already hold the current version with the same keys, to accounts whose re-key is proven by their recovery key (SP-23) and who aren't owners, and to the calling owner's own new keys when its session holds them and its recovery key proves them (D-47, review 063 A). It never gives a version to a first-time joiner, to an account that held only an older version, to unproven keys, or to another owner's new keys. It never adds or removes an owner, and replaces only the caller's own owner key: an inactive owner is left to a human. Removing any other account from the active list leads to a rotation without it. Keys an account publishes while `reconcile` runs never stop its removals: that approval is left out and reported (D-64).
 
 Limits:
 - The active list comes from the integration. An account the integration wrongly lists as active, and that still holds the current version, keeps it; one wrongly left out loses access until an owner approves it again.
-- The caller's own re-key is approved for keys its vault holds, which proves custody, not authorship: whoever holds the account key (TH-12) can wrap a bundle the vault then holds. They already hold the caller's owner key, so nothing widens beyond what they could sign (D-47).
+- The caller's own re-key is approved for keys its vault holds and its recovery key proves: custody and the phrase, not authorship. Whoever holds the account key (TH-12) can wrap a bundle the vault then holds, but can't prove it without the phrase; an owner approving its own unproven keys by hand trusts that it made them (AS-06, review 063 A).
 
 Assumptions: AS-01. An owner runs `reconcile` with the integration's active list.
 
 Verification:
-- `test/security/reconcile.test.ts`: a removed member listed as active again doesn't get the version back; an inactive holder is rotated out; unproven re-keys, other owners' re-keys, inactive owners and joins are returned as needing a human; the caller's own re-key is approved when its session holds the keys, never when they were published by someone else (D-47); a dry run writes nothing. A member publishing newer proven keys during `reconcile` keeps the version with the keys it holds, and the inactive holder is still removed (D-64).
+- `test/security/reconcile.test.ts`: a removed member listed as active again doesn't get the version back; an inactive holder is rotated out; unproven re-keys, other owners' re-keys, inactive owners and joins are returned as needing a human; the caller's own re-key is approved when its session holds the keys and they are proven, never when they were published by someone else, and an unproven one is left to a human (D-47, review 063 A); a dry run writes nothing. A member publishing newer proven keys during `reconcile` keeps the version with the keys it holds, and the inactive holder is still removed (D-64).
 - `test/properties/reconcile.properties.test.ts`: for any snapshot, the plan gives the new version to no account outside the rule above.
 - `formal/recovery.spthy`: lemma `proof_needs_the_phrase` (Tamarin, `npm run check:formal`, plan 027).
 
@@ -387,7 +387,7 @@ Property: a `member-keys` record signed by the recovery key that the account's c
 
 Limits:
 - **A leaked phrase** proves re-keys too: a thief can replace a member's keys in every team, racing the real user (TH-41). A proven re-key may carry any recovery key: a thief whose re-key is approved first installs its own, and in that team its later re-keys are proven with no phrase while the user's aren't, `secureAccount` with a new phrase included, until an owner approves the user's keys by hand (review 055 B).
-- **Owners** are never approved automatically by a proof, even a valid one; only the owner's own `reconcile`, holding the keys, approves them (D-47).
+- **Owners** are never approved automatically by a proof alone; only the owner's own `reconcile`, holding the keys and with the proof, approves them (D-47).
 - A phrase replaced with the PIN instead of the old phrase (D-41) re-keys every team without proof, so each needs a human approval.
 - Keys made without the phrase (`createTeam`, `joinTeam`, `rekey` without one) carry the recovery wrap's stored key: if an account-key holder rewrote it, its re-keys are proven in those teams until an owner approves the user's re-key by hand (TH-12, D-56).
 

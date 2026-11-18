@@ -130,7 +130,7 @@ An account has one bundle of member keys per team. Bundles of different teams ar
 | Generation | Random, on the client, when the account joins the team or re-keys. |
 | Storage | Private half: in the member keys bundle, wrapped by the `accountKey`. Public half: in the member keys record, published. |
 | Access | That team's session. |
-| Rotation | On re-key after a suspected leak (SP-12). An owner must approve the new keys, pinned to the version they reviewed; owners' clients approve a re-key proven by the recovery key automatically, except for owners, whose own `reconcile` approves keys it holds (SP-23, D-47). |
+| Rotation | On re-key after a suspected leak (SP-12). An owner must approve the new keys, pinned to the version they reviewed; owners' clients approve a re-key proven by the recovery key automatically, except for owners, whose own `reconcile` approves proven keys it holds (SP-23, D-47). |
 | Recovery | Through the `accountKey`. |
 | Destruction | The old bundle is deleted once the new keys are approved: at the next open or export of the team, the vault deletes it (protocol §6.8 step 4). |
 

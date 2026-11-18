@@ -29,6 +29,7 @@ export class Draft<SealArgs extends unknown[], Result> {
   #refKey: Uint8Array | undefined;
   #streaming = false;
   #closed = false;
+  #sealing = false;
 
   /** @internal */
   constructor(
@@ -81,14 +82,29 @@ export class Draft<SealArgs extends unknown[], Result> {
     this.#open();
     if (this.#streaming) throw new Error("crypto-convoy: a streamed part is not finished");
     if (this.#manifest.length < 1) throw malformed();
-    const result = await this.#seal(this.#key, this.#manifest, ...args);
+    // Closed while it seals: a second seal, a part or a reference would race the first and its wipe (review 063 B).
+    this.#sealing = true;
+    let result: Result;
+    try {
+      result = await this.#seal(this.#key, this.#manifest.slice(), ...args);
+    } catch (error) {
+      // A failed seal leaves the draft as it was, for a retry, unless it was discarded meanwhile.
+      this.#sealing = false;
+      if (this.#closed) this.#wipe();
+      throw error;
+    }
+    this.#sealing = false;
     this.discard();
     return result;
   }
 
-  /** Forgets the draft's keys; parts already stored open with no key (D-27). */
+  /** Forgets the draft's keys; parts already stored open with no key (D-27). During a seal, once it ends. */
   discard(): void {
     this.#closed = true;
+    if (!this.#sealing) this.#wipe();
+  }
+
+  #wipe(): void {
     this.#suite.wipe(this.#key);
     if (this.#refKey) this.#suite.wipe(this.#refKey);
   }
@@ -103,6 +119,7 @@ export class Draft<SealArgs extends unknown[], Result> {
 
   #open() {
     if (this.#closed) throw new Error("crypto-convoy: the draft is sealed or discarded");
+    if (this.#sealing) throw new Error("crypto-convoy: the draft is being sealed");
   }
 
   #refKeyOrDerive(): Uint8Array {

@@ -1,5 +1,6 @@
 /**
  * SP-01: The server never holds a key that opens items.
+ * SP-01: a draft is closed while it seals (review 063 B).
  * Threats: TH-01, TH-29.
  */
 import { vaultInternals } from "../../src/account/vault.js";
@@ -60,5 +61,25 @@ describe("SP-01: no key that opens items, and no plaintext, in the key store or 
     for (const secret of secrets) expect(contains(stored, secret)).toBe(false);
     // The scan does find what is stored: public keys.
     expect(contains(stored, (await bundleOf(alice.vault)).pairs.signing.publicKey)).toBe(true);
+  });
+
+  it("a draft sealing is closed: a second seal, a part or a discard never seals under a shared or wiped key (review 063 B)", async () => {
+    const { aliceTeam } = await team("bob");
+    const content = new ContentStore();
+    const draft = aliceTeam.beginItem();
+    content.put("x", 0, draft.addPart(text("first")));
+    const discarded = aliceTeam.beginItem();
+    content.put("z", 0, discarded.addPart(text("kept")));
+    const sealing = draft.seal("x");
+    const sealingDiscarded = discarded.seal("z");
+    expect(() => draft.addPart(text("late"))).toThrow(/being sealed/);
+    discarded.discard(); // the key is wiped once the seal ends, not under it
+    await expect(draft.seal("y")).rejects.toThrow(/being sealed/);
+    await Promise.all([sealing, sealingDiscarded]);
+    const item = await aliceTeam.openItem("x");
+    expect(new TextDecoder().decode(await item.part(0, content.fetcher("x", 0)))).toBe("first");
+    expect(item.parts).toHaveLength(1);
+    const other = await aliceTeam.openItem("z");
+    expect(new TextDecoder().decode(await other.part(0, content.fetcher("z", 0)))).toBe("kept");
   });
 });

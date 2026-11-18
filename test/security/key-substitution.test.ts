@@ -143,7 +143,7 @@ describe("SP-12: an approval holds for exactly the keys reviewed, by keys hash (
   it("an owner's own re-key (D-47): another record served at rotation never reaches the owner list", async () => {
     const { members } = await team("bob");
     const alice = members.alice!;
-    await alice.vault.rekey("team-1");
+    await alice.vault.rekey("team-1", { phrase: alice.recoveryPhrase });
     const session = await alice.vault.openTeam("team-1");
     alice.store.replaceInList(perAccount("alice"), { memberKeysVersion: 2 }, forgeMemberKeys("alice", 2, strangerKeys()));
     await expect(session.owner().reconcile(["alice", "bob"])).rejects.toEqual(trust("key_mismatch"));

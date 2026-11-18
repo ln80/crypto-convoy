@@ -68,7 +68,7 @@ const value = await opened.part(0, () => yourApi.download(id, 0));
 for await (const chunk of opened.partStream(1, () => yourApi.downloadStream(id, 1))) { /* … */ }
 ```
 
-`part` is buffered: all of it or an error. A part above `settings.maxBufferedSize` (default 64 MiB) is refused before your fetcher is called. `partStream` yields authenticated chunks and ends with an error if the content is incomplete; discard what you received in that case.
+`part` is buffered: all of it or an error. A part above `settings.maxBufferedSize` (default 64 MiB) is refused before your fetcher is called. `partStream` yields authenticated chunks and ends with an error if the content is incomplete; discard what you received in that case. A read still waiting for its fetcher when you `close()` the item fails with `DECRYPTION_FAILED`: don't report that one as tampering (review 063 C).
 
 A link holder gets the key from the fragment (`takeLinkKey()`) and the item's key record from you, by whatever route you choose: `linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord)`.
 
@@ -110,7 +110,7 @@ const report = await team.owner().reconcile(activeIds);
 // report.removed, approvedRekeys: done. report.needsHuman: show these, with their reason.
 ```
 
-It rotates out holders no longer active (never owners), approves re-keys proven by the member's recovery phrase, and approves your own re-key when this session holds the keys (D-47). It never widens access otherwise, never changes owners, and leaves `awaiting-approval`, `outdated`, `rekey-unproven`, `owner-rekey` and `inactive-owner` to a human (SP-22). `{ dryRun: true }` returns the plan for a preview.
+It rotates out holders no longer active (never owners), approves re-keys proven by the member's recovery phrase, and approves your own re-key when this session holds the keys and you gave the phrase (D-47); without the phrase, approve your own keys by hand after checking the handle (review 063 A). It never widens access otherwise, never changes owners, and leaves `awaiting-approval`, `outdated`, `rekey-unproven`, `owner-rekey` and `inactive-owner` to a human (SP-22). `{ dryRun: true }` returns the plan for a preview.
 
 | Situation | Calls |
 | --- | --- |

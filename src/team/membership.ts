@@ -189,9 +189,11 @@ export function planReconcile(snapshot: MembershipSnapshot): ReconcilePlan {
     }
     switch (a.status) {
       case "rekey-awaiting-approval":
-        // An owner's re-key: only the caller's own, to keys its session holds (D-47).
+        // An owner's re-key: only the caller's own, to keys its session holds and its recovery key
+        // proves (D-47): a server hiding newer bundles can make an older one the session holds, which a
+        // thief made, read as its newest; the thief can't prove it (review 063 A).
         if (a.isOwner) {
-          if (a.accountId === snapshot.self && snapshot.selfHeld.has(a.keys!.memberKeysVersion)) approveRekeys.push(a.keys!);
+          if (a.accountId === snapshot.self && snapshot.selfHeld.has(a.keys!.memberKeysVersion) && a.proof === "recovery") approveRekeys.push(a.keys!);
           else human(a, "owner-rekey");
         }
         else if (a.proof === "recovery") approveRekeys.push(a.keys!);
