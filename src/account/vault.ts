@@ -499,7 +499,9 @@ export class Vault {
       warnings.push({ code: "pin-not-set-up", teamIds: [], action: "changePin" });
     }
     const recovery = await storedRecoveryKey(this.#ports, account);
-    if (!recovery.present) return [{ code: "recovery-not-set-up", teamIds: [], action: "beginRecoverySetup" }, ...warnings];
+    // Added to the others, never instead of them: a session can delete the recovery wrap, and must not
+    // hide a theft signal that way (review 061 C).
+    if (!recovery.present) warnings.unshift({ code: "recovery-not-set-up", teamIds: [], action: "beginRecoverySetup" });
     const foreign = await teamsWithForeignKeys(this.#ports, account);
     // A team whose keys fail is answered with secureAccount, not rekey: listed once, under foreign keys (D-58).
     // With a stored key that can't be read, which teams carry it can't be told: the mismatch is reported instead (D-56).
@@ -514,6 +516,7 @@ export class Vault {
       warnings.push({ code: "pin-upgrade-failed", teamIds: [], action: proof ? "report" : "changePin" });
     }
     // A recovery wrap that doesn't parse can't be checked against the phrase: a new setup with the PIN replaces it (D-58).
+    if (!recovery.present) return warnings;
     if (!recovery.parsed) warnings.push({ code: "recovery-key-mismatch", teamIds: [], action: "beginRecoverySetup" });
     else if (this.#recoveryMismatch || !recovery.key) warnings.push({ code: "recovery-key-mismatch", teamIds: [], action: "secureAccount" });
     return warnings;

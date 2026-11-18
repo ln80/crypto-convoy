@@ -1,6 +1,7 @@
 /**
  * SP-12: Compromised member keys can be replaced.
  * SP-23: a re-key with the recovery phrase is proven.
+ * SP-12: retired keys are never approved again, from any roster loaded (reviews 057 A, 061 B).
  * Threats: TH-13, TH-37, TH-47.
  */
 import { describe, expect, it } from "vitest";
@@ -209,5 +210,24 @@ describe("SP-12: keys published under the account by someone else never block th
     await expect(session.owner().reconcile(["alice", "bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
     alice.store.reset();
     expect((await members.bob!.vault.openTeam("team-1")).currentVersion).toBe(approved);
+  });
+
+  it("an outdated account is never re-admitted with keys it retired when the server hides the newer ones (review 061 B)", async () => {
+    const { members, aliceTeam } = await team("bob");
+    const alice = members.alice!;
+    const bob = members.bob!;
+    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
+    expect((await aliceTeam.owner().reconcile(["alice", "bob"])).approvedRekeys).toEqual(["bob"]);
+    const retired = await keysHandle(aliceTeam, "bob", 1);
+    await aliceTeam.owner().remove(["bob"]);
+
+    const session = await alice.vault.openTeam("team-1");
+    const again = await alice.vault.openTeam("team-1");
+    // bob is outdated now; the server leaves his v2 out of alice's lists, so v1 would read as his newest.
+    alice.store.hideInList({ type: "member-keys" }, { accountId: "bob", memberKeysVersion: 2 });
+    await expect(session.owner().overview(["alice", "bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    const commits = alice.store.commits.length;
+    await expect(again.owner().approve([retired])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    expect(alice.store.commits.length).toBe(commits);
   });
 });

@@ -66,7 +66,7 @@ describe("scenario", () => {
     const team = await alice.openTeam("team-1");
     const owner = team.owner();
     expect((await owner.overview(["alice"])).warnings.map((w) => w.code)).toEqual(["single-owner"]);
-    const anchor = team.inviteAnchor(); // in the invite link's fragment
+    const anchor = await team.inviteAnchor(); // in the invite link's fragment
 
     const bob = await vault("bob");
     await bob.setup("5678");

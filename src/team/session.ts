@@ -144,8 +144,14 @@ export class TeamSession {
     return this.#requireChain().records.at(-1)!.owners.map((o) => o.accountId);
   }
 
-  /** The current version's bare anchor: for anchor codes and owners' repair anchors (§6.4, §6.8). Invite links carry `owner().createInvite()` (D-68). */
-  inviteAnchor(): string {
+  /**
+   * The current version's bare anchor: for anchor codes and owners' repair anchors (§6.4, §6.8). Invite
+   * links carry `owner().createInvite()` (D-68). Catches up to this context's anchor first, as writes
+   * do, so it is never below a version this device verified (review 061 D). Throws `TRUST_FAILURE`.
+   */
+  async inviteAnchor(): Promise<string> {
+    this.#requireChain();
+    await this.#catchUp();
     const chain = this.#requireChain();
     const version = this.currentVersion;
     return encodeAnchor({ version, hash: chain.hashes.get(version)! });

@@ -596,7 +596,7 @@ Anything that wraps or unwraps a member keys bundle needs the `accountKey`, so i
 1. **Begin.** With the `accountKey` open, the vault generates a recovery phrase (§3.6) and keeps it in memory. It returns the phrase for the integration to show. Beginning again replaces the phrase held.
 2. **Confirm.** With a current credential (§5.6: the current PIN when there is no recovery wrap, D-61), the user enters the phrase. It must equal the one held, compared after Unicode NFKD normalisation with case and whitespace ignored, else `WRONG_CREDENTIAL`. Derive the `recoveryKey` and the recovery signing key (§5.2), create the recovery `account-key-wrap` with `wrappedRecoveryPublicKey`, and store it; the vault then forgets the phrase.
 
-Recovery is set up when a recovery wrap exists at the current account key version. Replacing a phrase (§5.6) runs the same two steps.
+Recovery is set up when a recovery wrap exists at the current account key version. Replacing a phrase (§5.6) runs the same two steps. The teams `rekey-needed` then names are the ones the server lists: a team it hides isn't reported, so the integration compares them with its product's teams and re-keys a missing one with `rekey(teamId, { phrase, oldPhrase })` (§6.8, TH-05, review 061 F).
 
 ### 5.11 Securing an account (D-36)
 
@@ -647,7 +647,7 @@ Records below the lowest anchor aren't fetched by §6.1. When a version below it
 
 ### 6.4 Inviting and joining a team
 
-1. **Invite (owner).** `owner.createInvite()` draws a 32-byte invite seed (§3.6), derives its Ed25519 key pair, signs the ticket with the caller's owner signing key (§3.5), wipes the invite secret key, and returns `encodeInvite` of the current version's anchor, the seed and the ticket's signature. Nothing is stored. The integration builds the link on the owner's client and delivers it outside the server (TH-04, TH-43). `team.inviteAnchor()` returns the bare anchor, for anchor codes and repairs (§6.8).
+1. **Invite (owner).** `owner.createInvite()` draws a 32-byte invite seed (§3.6), derives its Ed25519 key pair, signs the ticket with the caller's owner signing key (§3.5), wipes the invite secret key, and returns `encodeInvite` of the current version's anchor, the seed and the ticket's signature. Nothing is stored. The integration builds the link on the owner's client and delivers it outside the server (TH-04, TH-43). `team.inviteAnchor()` returns the bare anchor, for anchor codes and repairs (§6.8). Both first catch up to this context's local anchor, as writes do (§7.1 step 1): a link or anchor made after a removal this context's store verified is rooted at or above it (review 061 D).
 2. **Join.** The invite from the link is passed to `joinTeam(teamId, { invite })`, or a bare anchor as `joinTeam(teamId, { anchor })` (for a link the server delivers); both may be given. The vault:
    1. decodes every link value (§3.5), before anything is derived or fetched;
    2. verifies the chain from each given anchor and from its own anchor for the team, if it has one (§4.5, §6.1 step 2, D-59): the chain must contain all of them, else `TRUST_FAILURE` (`rollback`, `chain_conflict`), before writing anything. With none, it verifies from version 1: the join is a first contact (TH-04), also for an existing member whose wraps the server withholds on a device with no vault anchor;
@@ -663,14 +663,14 @@ Records below the lowest anchor aren't fetched by §6.1. When a version below it
 
 1. Fetch and check the member's `member-keys` record (§4.2), with its proof.
 2. The owner confirms the request is genuine (AS-06), unless it is a re-key proven by the recovery key (§6.8). For a join proven by an invite (§4.2), the proof stands for the out-of-band check of the keys: they were made by whoever holds the link its issuer delivered (SP-24, TH-43); admitting the account stays the owner's decision. The library reports the member's identity, keys and proof.
-3. Keys of the caller's own account are approved only when a bundle its session holds has them (D-47), in every rotation (`approve`, `rotate`, `setOwners`), else `TRUST_FAILURE` (`key_mismatch`) before anything is written; the overview never offers others (review 052 A).
+3. Keys of the caller's own account are approved only when the **newest** bundle its session holds has them (D-47): an older bundle still held, re-wrapped by `secureAccount` (§5.11) or not yet cleaned up, never counts (review 061 A). This holds in every rotation (`approve`, `rotate`, `setOwners`), else `TRUST_FAILURE` (`key_mismatch`) before anything is written; the overview never offers others (review 052 A).
 4. Approve by a rotation (§6.6) that adds those keys to the roster (D-37). The owner names the keys they reviewed by version and keys hash (the handle of §6.9, D-55); the account's newest published record must have that keys hash: a newer version is `STALE_VERSION` (keys replaced by a re-key, or published after the review, are never approved), the same version with another hash is `TRUST_FAILURE` (`key_mismatch`). Several approvals, joins and re-keys alike, share one rotation.
 
 Any member can list who holds the current version, with who signed it (`team.members()`): its roster. A newly admitted member is visible to everyone (SP-15). This is detection, not prevention: a member admitted by a stolen owner key can read until someone notices and rotates.
 
 ### 6.6 Rotating the team key (owner)
 
-1. Open the current version n. The caller must be in the `owners` list of version n, else `NOT_AN_OWNER`. If this device's local anchor is above n (another context verified a newer version), reload, and stop with `STALE_VERSION` (review 059 B).
+1. Open the current version n. The caller must be in the `owners` list of version n, else `NOT_AN_OWNER`. If this context's local anchor (its `LocalKeyStore`, shared by the contexts that share the store) is above n (another context verified a newer version), reload, and stop with `STALE_VERSION` (review 059 B). Removing the caller's own account (`remove` naming it) is `MALFORMED_RECORD`, before anything is written: the caller is always kept, and leaving is `leaveTeam` (review 061 E).
 2. **Recipients.** Every account the caller **keeps** (an explicit allowlist, normally the integration's active members) that holds version n, in its roster, plus every account whose keys this rotation **approves** (§6.5). The caller is always kept. Each receives **one** set of keys:
    - its newest published `member-keys` record, if this rotation approves it (for a new member, the only option), and only if it has the keys hash the approval names (§6.5, D-55), else the rotation stops before anything is written;
    - otherwise the keys it holds, resolved from their `member-keys` record and checked against the roster's `keysHash`, else `TRUST_FAILURE` (`key_mismatch`).
@@ -716,7 +716,7 @@ The new keys receive the current version, and the chain gives every earlier one.
 - the proof those keys carry: `recovery` (§6.8), `invite` with the issuing owner's `accountId` and whether the invite was bound to this account (§4.2, only for `awaiting-approval`), or `none`. A recovery proof never stands for an owner's re-key: only that owner's own `reconcile` approves it (D-47);
 - whether the account is an owner, and whether it is in the integration's active list.
 
-Deciding `outdated` may need roster entries below the loaded chain: the client then fetches older records (§6.2). Two `member-keys` records for one account and version are `TRUST_FAILURE` (`key_mismatch`) (D-55), and so is a held version whose record the list leaves out: a server hiding an account's newest keys would make its older, retired keys read as a re-key (review 057 A). `rekey-awaiting-approval` is only ever keys above the held version.
+Deciding `outdated` may need roster entries below the loaded chain: the client then fetches older records (§6.2). Two `member-keys` records for one account and version are `TRUST_FAILURE` (`key_mismatch`) (D-55), and so is a held version whose record the list leaves out: a server hiding an account's newest keys would make its older, retired keys read as a re-key (review 057 A). So is an account whose newest listed keys are below a version it held in any roster down to version 1, fetched as for `outdated`: an `outdated` account would otherwise be re-admitted with keys it retired (review 061 B); an approval checks the same. `rekey-awaiting-approval` is only ever keys above the held version.
 
 Warnings, each naming the operation that clears it:
 - `single-owner` (D-06), cleared by an owner change;
@@ -728,7 +728,7 @@ Warnings, each naming the operation that clears it:
 
 1. **Remove:** accounts holding the current version that aren't in `activeAccountIds` are left out of a rotation, except owners: removing one is an owner change, left to a human (`inactive-owner`). The caller is always kept.
 2. **Approve proven re-keys:** active accounts holding the current version, not owners of it, whose newest keys are proven by their recovery key: the rotation approves those keys.
-   **Approve the caller's own re-key:** if the caller holds the current version and its newest published keys are keys of a bundle its session holds (D-47), the rotation approves them, signed with its previous owner key and replacing it in the owner list (§6.8 step 3). Another owner's re-key is `owner-rekey`.
+   **Approve the caller's own re-key:** if the caller holds the current version and its newest published keys are the keys of the newest bundle its session holds (D-47, review 061 A), the rotation approves them, signed with its previous owner key and replacing it in the owner list (§6.8 step 3). Another owner's re-key is `owner-rekey`.
 3. If step 1 or 2 found anything, run one rotation (§6.6) keeping every other holder and approving the keys of step 2. An approval whose keys are no longer the account's newest when the rotation is built is dropped: that account receives the new version with the keys it holds, and the next run classifies its newer keys. If no removal and no approval remains, nothing is written (D-64).
 4. Return the report: the version rotated to, if any; the accounts removed and re-keys approved; and everything else needing a human, with its handle and reason (`awaiting-approval`, `outdated`, `rekey-unproven`, `owner-rekey`, `inactive-owner`).
 
@@ -747,7 +747,7 @@ What a team session (and, for links and inboxes, an outside client) does with co
 
 Creation is a draft, sealed last (D-27), so the integration can upload each part as it is encrypted and keep a large file out of memory.
 
-1. **Start.** Check the access state is `ready` (§9), else `NOT_GRANTED`. Generate `itemKey`. No id is needed yet. Every write at the current version (an item here, an inbox in §7.4) first reads this device's local anchor and, if it is above the session's version, reloads (§6.1): a context never writes below a version its device verified, even when the server accepts it (SP-07, review 059 B).
+1. **Start.** Check the access state is `ready` (§9), else `NOT_GRANTED`. Generate `itemKey`. No id is needed yet. Every write at the current version (an item here, an inbox in §7.4) first reads this context's local anchor and, if it is above the session's version, reloads (§6.1): a context never writes below a version its device verified, even when the server accepts it (SP-07, review 059 B).
 2. **Add parts,** in order, i = 0, 1, …: `stream(itemKey, "item-part", u32 i, content)` (§4.8), either buffered (the content in, the ciphertext out) or streamed (chunks in, ciphertext chunks out). The draft records each part's size, ciphertext hash and `meta`. The integration stores each ciphertext where it wants, before the item is sealed.
 3. **References** (optional): `partRef(content)` for any part (§3.9).
 4. **Seal** with the `itemId`. Check the access state is still `ready`. Build the manifest and the `item` record (§4.7) under the current version n at sealing, which may be newer than at the start: the parts don't depend on it. Store the `item` record in the key store. If the server refuses it because the current version moved (another owner rotated, D-37), reload the team (§6.1) and seal once more at the new current version; if the version didn't move (for example, the `itemId` is taken), or the second write is refused too, stop with `STALE_VERSION`. The draft is then closed and its key wiped.
@@ -899,7 +899,8 @@ vault.status()                            → { account: "not-set-up" | "locked"
 vault.warnings()                          → recovery not set up; no PIN (D-40); teams whose keys need re-keying (`rekey-needed`; answer: rekey with the phrase, D-56);
                                           //   teams with keys this vault didn't make, or whose bundles fail (`foreign-member-keys`, D-43, D-58; answer: secureAccount, D-54);
                                           //   a PIN upgrade that failed (`pin-upgrade-failed`; a failed proof: report it, TH-51);
-                                          //   a recovery wrap naming another key than the typed phrase's (`recovery-key-mismatch`; answer: secureAccount, D-56)
+                                          //   a recovery wrap naming another key than the typed phrase's (`recovery-key-mismatch`; answer: secureAccount, D-56);
+                                          //   recovery not set up is added to the others, never instead of them (review 061 C)
 vault.setup(pin)                          // then set up recovery before any team work
 vault.beginRecoverySetup()                → { recoveryPhrase }   // held in memory until confirmed (§5.10)
 vault.confirmRecoveryPhrase(phrase, { currentPhrase } | { currentPin }) → { rekeyed, failed }
@@ -930,12 +931,12 @@ team.ownerChanges                         // owner list changes since this devic
 team.memberChanges                        // roster changes (accounts added, removed, re-keyed) since then (D-44)
 team.owners()                             → accountId[]
 team.members()                            → the current roster, with who signed it
-team.inviteAnchor()                       → string        // a bare anchor: anchor codes and repairs (§6.8)
+team.inviteAnchor()                       → Promise<string> // a bare anchor: anchor codes and repairs (§6.8)
 team.owner()                              → TeamOwner     // throws NOT_GRANTED (no current access), NOT_AN_OWNER
 
 // Owner operations: plain data in and out.
 owner.version                             // the current team key version
-owner.createInvite({ accountId? })        → string        // an invite for a link the owner delivers, bound to accountId when given (§3.5, §6.4, D-68)
+owner.createInvite({ accountId? })        → Promise<string> // an invite for a link the owner delivers, bound to accountId when given (§3.5, §6.4, D-68)
 owner.overview(activeAccountIds)          → { version, owners, accounts: [{ accountId, status, keys?: handle,
                                           //   proof?: "recovery" | "invite" | "none", inviteIssuer?, inviteBound?, isOwner, active }], warnings }
 owner.reconcile(activeAccountIds, { dryRun? })

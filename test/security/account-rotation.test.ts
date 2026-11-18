@@ -171,7 +171,7 @@ describe("SP-11: teams survive an account key rotation", () => {
     const report = await bob.vault.secureAccount({ phrase: bob.recoveryPhrase, newPin: "5678" });
     expect(report.failed).toEqual(["team-1"]);
     // An owner sends the team's anchor out of band; it is the only root of the repair.
-    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: aliceTeam.inviteAnchor() });
+    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: (await aliceTeam.inviteAnchor()) });
     expect((await bundleOf(bob.vault)).floor).toEqual(await anchorAt(bob.store, 2));
     const later = await w.device("bob", { localKeys: new MemoryLocalKeyStore() });
     await later.vault.unlockWithPin("5678");
@@ -202,7 +202,7 @@ describe("SP-11: teams survive an account key rotation", () => {
     // Honest server: the planted floor isn't on the chain, so the team fails rather than carrying it.
     const report = await fresh.vault.secureAccount({ phrase: bob.recoveryPhrase, newPin: "5678" });
     expect(report.failed).toEqual(["team-1"]);
-    await fresh.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: aliceTeam.inviteAnchor() });
+    await fresh.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: (await aliceTeam.inviteAnchor()) });
     expect((await bundleOf(fresh.vault)).floor).toEqual(await anchorAt(bob.store, 2));
     expect(await fresh.localKeys.getVaultAnchor("bob", "team-1")).toEqual(await anchorAt(bob.store, 2));
   });
@@ -365,7 +365,7 @@ describe("SP-07: a join verifies from the vault's own anchor too (D-59, review 0
     // An owner's anchor re-keys the team though no wrap opens (here, withheld by the server): the repair.
     bob.store.reset();
     bob.store.drop({ type: "member-keys-wrap", teamId: "team-1" });
-    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: aliceTeam.inviteAnchor() });
+    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: (await aliceTeam.inviteAnchor()) });
     bob.store.reset();
     expect(await aliceTeam.owner().reconcile(["alice", "bob"])).toMatchObject({ approvedRekeys: ["bob"] });
   });

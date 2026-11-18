@@ -128,7 +128,7 @@ describe("SP-07: a client never goes back", () => {
   it("a joiner's invite anchor is checked at join: a chain without it is refused before any key is written (D-48)", async () => {
     const { aliceTeam, w } = await team();
     await aliceTeam.owner().rotate({ keep: [] });
-    const anchor = aliceTeam.inviteAnchor();
+    const anchor = await aliceTeam.inviteAnchor();
     const dave = await w.account("dave");
     dave.store.rollback("team-1", 1);
     await expect(dave.vault.joinTeam("team-1", { anchor })).rejects.toEqual(trust("rollback"));
@@ -214,7 +214,7 @@ describe("SP-07: a client never goes back", () => {
       // The server turns honest; an owner gives dave the real anchor out of band.
       dave.store.reset();
       expect((await dave.vault.openTeam("team-1")).failure).toEqual(trust("chain_conflict"));
-      await dave.vault.rekey("team-1", { phrase: dave.recoveryPhrase, anchor: aliceTeam.inviteAnchor() });
+      await dave.vault.rekey("team-1", { phrase: dave.recoveryPhrase, anchor: (await aliceTeam.inviteAnchor()) });
       const session = await dave.vault.openTeam("team-1");
       expect(session.failure).toBeUndefined();
       expect(session.state).toBe("pending");
@@ -225,7 +225,7 @@ describe("SP-07: a client never goes back", () => {
     const { members, aliceTeam } = await team("bob");
     const bob = members.bob!;
     await aliceTeam.owner().rotate({ keep: ["bob"] });
-    const anchor = aliceTeam.inviteAnchor();
+    const anchor = await aliceTeam.inviteAnchor();
     const floor = (await bundleOf(bob.vault)).floor;
     const commits = bob.store.commits.length;
     await bob.vault.joinTeam("team-1", { anchor });

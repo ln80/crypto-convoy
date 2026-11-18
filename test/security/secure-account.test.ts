@@ -4,7 +4,9 @@
  * SP-12: keys a session thief published don't block its re-keys (D-43).
  * SP-11: securing with a new phrase retires the leaked one (D-45).
  * SP-11: every team the rotation re-wraps is re-keyed (review 059 C); a duplicated wrap is refused (review 059 D).
- * Threats: TH-10, TH-11, TH-12, TH-44, TH-47.
+ * SP-23: after it, an owner's own approval counts only its newest bundle (review 061 A).
+ * SP-11: a missing recovery wrap never hides the other warnings (review 061 C).
+ * Threats: TH-10, TH-11, TH-12, TH-44, TH-46, TH-47.
  */
 import { describe, expect, it } from "vitest";
 import { deriveRecoveryKeys } from "../../src/account/recovery-key.js";
@@ -12,7 +14,8 @@ import { vaultInternals } from "../../src/account/vault.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { world } from "../support/fixtures.js";
 import { accessOf, bundleOf, forgeMemberKeys, forgeVersion, strangerKeys } from "../support/forge.js";
-import { team } from "../support/teams.js";
+import { keysHandle, team } from "../support/teams.js";
+import { sessionInternals } from "../../src/team/session.js";
 import { createMemberKeys, memberKeysToJson } from "../../src/records/member-keys.js";
 
 
@@ -180,7 +183,7 @@ describe("SP-11 / SP-23: secureAccount reports the product's teams whose keys we
 
     // The repair: an owner's anchor, and the phrase that proves the re-key against the held keys.
     const aliceTeam = await members.alice!.vault.openTeam("team-1");
-    await clean.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: aliceTeam.inviteAnchor() });
+    await clean.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: (await aliceTeam.inviteAnchor()) });
     const { rotatedTo } = await aliceTeam.owner().reconcile(["alice", "bob"]);
     expect(await accessOf(members.alice!.store, "bob", rotatedTo!)).not.toBeNull();
     const access = (await accessOf(members.alice!.store, "bob", rotatedTo!))!;
@@ -258,5 +261,44 @@ describe("SP-11 / SP-23: secureAccount reports the product's teams whose keys we
     expect(session.state).toBe("unverified");
     expect(deletes).toEqual([]);
     expect(await alice.vault.secureAccount({ phrase: alice.recoveryPhrase, newPin: "2222" })).toEqual({ rekeyed: ["team-1"], failed: [] });
+  });
+
+  it("after secureAccount, an owner's reconcile never approves a thief's re-wrapped keys when the server hides the new ones (review 061 A)", async () => {
+    const { members, w } = await team("bob");
+    const alice = members.alice!;
+    // A thief on alice's unlocked device publishes keys of their own making, with their wrap.
+    await alice.vault.rekey("team-1");
+    // From a clean device: every wrap that opens is re-wrapped, the thief's included, then the team is re-keyed.
+    const clean = await w.device("alice");
+    await clean.vault.recover(alice.recoveryPhrase, "1111");
+    await clean.vault.secureAccount({ phrase: alice.recoveryPhrase, newPin: "2222" });
+    const session = await clean.vault.openTeam("team-1");
+    const newest = Math.max(...sessionInternals(session).ownKeys().map((k) => k.memberKeysVersion));
+    expect(newest).toBe(3);
+
+    // The server leaves the new keys out of lists: the thief's v2 reads as alice's newest.
+    clean.store.hideInList({ type: "member-keys" }, { accountId: "alice", memberKeysVersion: 3 });
+    const commits = clean.store.commits.length;
+    const report = await session.owner().reconcile(["alice", "bob"]);
+    expect(report.approvedRekeys).toEqual([]);
+    expect(report.needsHuman).toContainEqual(expect.objectContaining({ accountId: "alice", reason: "owner-rekey" }));
+    expect(clean.store.commits.length).toBe(commits);
+    // Approving them by hand is refused too: the session's newest bundle is v3.
+    const thiefs = await keysHandle(session, "alice", 2);
+    await expect(session.owner().approve([thiefs])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    expect(clean.store.commits.length).toBe(commits);
+  });
+
+  it("deleting the recovery wrap never hides foreign-member-keys (review 061 C)", async () => {
+    const { members } = await team("bob");
+    const bob = members.bob!;
+    await bob.store.commit([
+      { op: "create", key: { type: "member-keys", teamId: "team-1", accountId: "bob", memberKeysVersion: 2 }, record: forgeMemberKeys("bob", 2, strangerKeys()) },
+    ]);
+    // A session may delete the account's own private records (server contract rule 3).
+    await bob.store.commit([{ op: "delete", key: { type: "account-key-wrap", accountId: "bob", accountKeyVersion: 1, method: "recovery" } }]);
+    const codes = (await bob.vault.warnings()).map((w) => w.code);
+    expect(codes).toContain("recovery-not-set-up");
+    expect(codes).toContain("foreign-member-keys");
   });
 });

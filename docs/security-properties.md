@@ -409,7 +409,8 @@ Limits:
 - A server can strip the proof: the join then reads as unproven, never as proven, and the integration treats it as any unproven join (anchor code, AS-06).
 - A server that rewrites the link on its way (a redirect with its own fragment) can show the joiner a forged team; the owner then sees the join unproven. A rewriter that read the link keeps its seed and ticket and moves only the anchor, which the ticket doesn't sign: the joiner is rooted on a forged team whose owner list names the real owner's key, and the owner sees the join proven by its own invite (review 059 E). Delivering the link outside the server, redirects included, is the integration's duty.
 - A link stops proving when its owner re-keys or leaves the owner list: the join is refused when the joiner is served the chain past that change. A server can serve it cut at the invite's anchor (TH-05): the join then goes through, and owners see it unproven (review 049 C).
-- An invite made before an owner's removal roots its joiner below the removal: with the server, the removed owner can show the joiner a fork (TH-38). After removing an owner, make new links.
+- An invite made before an owner's removal roots its joiner below the removal: with the server, the removed owner can show the joiner a fork (TH-38). After removing an owner, make new links; a link made later is rooted at or above every version its maker's store verified (§6.4, review 061 D).
+- A ticket proves again if its issuer, removed from the owner list, is named again with the same keys (TH-43).
 
 Assumptions: AS-01, AS-02; the link reaches the joiner on a channel the server doesn't write.
 

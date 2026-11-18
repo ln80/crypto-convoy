@@ -72,11 +72,14 @@ export class TeamOwner {
    * An invite for a link the owner delivers outside the server (§3.5, §6.4, D-68): the current
    * version's anchor, a fresh invite seed and the ticket this owner signs for its public key.
    * Nothing is stored. The value is a secret: whoever holds it can make a proven join (TH-43).
-   * Throws `NOT_GRANTED`, `NOT_AN_OWNER`.
+   * Catches up to this context's anchor first, as writes do: a link made after a removal this
+   * device verified is rooted above it (review 061 D). Throws `NOT_GRANTED`, `NOT_AN_OWNER`, `TRUST_FAILURE`.
    */
-  createInvite(options: { accountId?: string } = {}): string {
+  async createInvite(options: { accountId?: string } = {}): Promise<string> {
     // Bound to the invitee's account, the proof counts for that account alone (review 052 B).
     if (options.accountId !== undefined) checkId(options.accountId);
+    this.#core.ownerSigner();
+    await this.#core.catchUp();
     const signer = this.#core.ownerSigner();
     const { suite } = this.#core.ports;
     const seed = suite.generateSigningSeed();
@@ -131,8 +134,12 @@ export class TeamOwner {
     return { rotatedTo: version, approved: handles.map((h) => h.accountId) };
   }
 
-  /** A rotation keeping every holder but `accountIds` (§6.6). Removing an owner is `setOwners`. */
+  /**
+   * A rotation keeping every holder but `accountIds` (§6.6). Removing an owner is `setOwners`;
+   * the caller's own id is `MALFORMED_RECORD`: leaving is `leaveTeam` (review 061 E).
+   */
   async remove(accountIds: readonly string[]): Promise<ChangeReport> {
+    if (accountIds.includes(this.#core.accountId)) throw malformed();
     const keep = (await this.#holders()).map((h) => h.accountId).filter((id) => !accountIds.includes(id));
     const { version } = await this.rotate({ keep });
     return { rotatedTo: version, approved: [] };
@@ -174,11 +181,29 @@ export class TeamOwner {
     return report({ ...plan, approveRekeys }, false, done.version);
   }
 
-  /** Whether a bundle this session holds has exactly these keys (§4.3, D-47). */
+  /**
+   * Whether these are exactly the keys of the newest bundle this session holds (§4.3, D-47): an older
+   * bundle still held, re-wrapped by `secureAccount` or not yet cleaned up, is never approved by
+   * possession, so a thief's keys can't come back when the server hides the newer ones (review 061 A).
+   */
   #holdsOwn(keys: MemberKeys): boolean {
     const { suite } = this.#core.ports;
-    const hash = keysHash(suite, keys);
-    return this.#core.ownKeys().some((own) => own.memberKeysVersion === keys.memberKeysVersion && suite.equal(keysHash(suite, own), hash));
+    const own = newestOwn(this.#core.ownKeys());
+    return own !== undefined && own.memberKeysVersion === keys.memberKeysVersion && suite.equal(keysHash(suite, own), keysHash(suite, keys));
+  }
+
+  /**
+   * The highest keys version each account held in any roster down to version 1, pinned by hash (§6.2,
+   * §6.8, §6.9): keys listed below it are retired ones, with the newer record hidden (reviews 057 A,
+   * 061 B). The older records are fetched once per session, as the overview's `outdated` check does.
+   */
+  async #heldVersions(): Promise<Map<string, number>> {
+    const chain = await this.#core.chainFrom(1);
+    const held = new Map<string, number>();
+    for (const record of chain.records) {
+      for (const entry of record.roster) held.set(entry.accountId, Math.max(held.get(entry.accountId) ?? 0, entry.memberKeysVersion));
+    }
+    return held;
   }
 
   #holders(): Promise<Holder[]> {
@@ -221,9 +246,9 @@ export class TeamOwner {
     if (!newest) throw new ConvoyError("NOT_GRANTED");
     if (newest.memberKeysVersion !== handle.memberKeysVersion) throw new ConvoyError("STALE_VERSION");
     if (toBase64url(keysHash(newest.suite, newest)) !== handle.keysHash) throw this.#core.markUnverified(trustFailure("key_mismatch"));
-    // Never below the keys the account holds: the server hid the newer record, and these keys are retired (review 057 A).
-    const held = (await this.#holders()).filter((h) => h.accountId === handle.accountId).map((h) => h.memberKeysVersion);
-    if (held.some((v) => v > newest.memberKeysVersion)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
+    // Never below keys the account held in any loaded version: the server hid the newer record, and
+    // these keys are retired (reviews 057 A, 061 B).
+    if (((await this.#heldVersions()).get(handle.accountId) ?? 0) > newest.memberKeysVersion) throw this.#core.markUnverified(trustFailure("key_mismatch"));
     return newest;
   }
 
@@ -241,6 +266,12 @@ export class TeamOwner {
       const record = keys.get(holder.accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
       if (!record || !suite.equal(keysHash(suite, record), holder.keysHash)) throw core.markUnverified(trustFailure("key_mismatch"));
     }
+    // An account's newest listed keys are never below keys it held in an older version either: an
+    // outdated account would be re-admitted with keys it retired (review 061 B).
+    for (const [accountId, version] of await this.#heldVersions()) {
+      const newest = keys.get(accountId)?.at(-1);
+      if (newest && newest.memberKeysVersion < version) throw core.markUnverified(trustFailure("key_mismatch"));
+    }
 
     // Accounts with keys but no current access: did they hold an older version (outdated) or never (§6.9)?
     const heldBefore = new Set<string>();
@@ -256,10 +287,11 @@ export class TeamOwner {
       for (const id of unresolved) if (inRoster(chain.records, id)) heldBefore.add(id);
     }
 
-    // Keys the caller holds: the same version and keys hash as the published record (§4.3, D-47).
+    // Keys the caller holds: its newest bundle, with the same version and keys hash as the published
+    // record (§4.3, D-47); an older bundle never counts (review 061 A).
     const selfHeld = new Set(
-      core
-        .ownKeys()
+      [newestOwn(core.ownKeys())]
+        .filter((own): own is MemberKeys => own !== undefined)
         .filter((own) => keys.get(core.accountId)?.some((k) => k.memberKeysVersion === own.memberKeysVersion && suite.equal(keysHash(suite, k), keysHash(suite, own))))
         .map((own) => own.memberKeysVersion),
     );
@@ -361,6 +393,11 @@ export class TeamOwner {
     if (!stored || !suite.equal(stored, hash)) throw core.markUnverified(trustFailure("chain_conflict"));
     return { version: written, recipients: recipients.map((r) => r.accountId), dropped };
   }
+}
+
+/** The bundle with the highest keys version. */
+function newestOwn(own: readonly MemberKeys[]): MemberKeys | undefined {
+  return own.reduce<MemberKeys | undefined>((best, k) => (!best || k.memberKeysVersion > best.memberKeysVersion ? k : best), undefined);
 }
 
 function report(plan: ReconcilePlan, dryRun: boolean, rotatedTo: number | undefined): ReconcileReport {

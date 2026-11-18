@@ -39,8 +39,8 @@ function provenRecord(invite: string, accountId: string, keys: Pairs, options: {
 }
 
 /** An invite whose ticket `signerSecretKey` signed, with the anchor of the session's current version. */
-function inviteSignedBy(session: TeamSession, signerSecretKey: Uint8Array): string {
-  const { anchor } = decodeInvite(session.owner().createInvite());
+async function inviteSignedBy(session: TeamSession, signerSecretKey: Uint8Array): Promise<string> {
+  const { anchor } = decodeInvite(await session.owner().createInvite());
   const seed = cc1.generateSigningSeed();
   const ticketSignature = signTicket(cc1, signerSecretKey, session.teamId, cc1.signingKeyPair(seed).publicKey);
   return encodeInvite({ anchor, seed, ticketSignature });
@@ -50,7 +50,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
   it("a join with an owner's invite reads as proven, with its issuer, and is approved by the owner", async () => {
     const { w, aliceTeam } = await team();
     const dave = await w.account("dave");
-    await dave.vault.joinTeam("team-1", { invite: aliceTeam.owner().createInvite() });
+    await dave.vault.joinTeam("team-1", { invite: (await aliceTeam.owner().createInvite()) });
     const request = await requestOf(aliceTeam.owner(), "dave");
     expect(request).toMatchObject({ status: "awaiting-approval", proof: "invite", inviteIssuer: "alice" });
     await aliceTeam.owner().approve([request.keys!]);
@@ -60,7 +60,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
   it("keys the server publishes under the joiner's account, or shows the owner instead of the joiner's, read unproven (TH-04)", async () => {
     const { w, members, aliceTeam } = await team();
     const dave = await w.account("dave");
-    await dave.vault.joinTeam("team-1", { invite: aliceTeam.owner().createInvite() });
+    await dave.vault.joinTeam("team-1", { invite: (await aliceTeam.owner().createInvite()) });
     // The server shows the owner its own keys under dave's account.
     members.alice!.store.replace(memberKeysKey("dave"), forgeMemberKeys("dave", 1, strangerKeys()));
     expect(await requestOf(aliceTeam.owner(), "dave")).toMatchObject({ proof: "none" });
@@ -73,7 +73,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
   it("a proof copied onto other keys, another account or another team proves nothing", async () => {
     const { w, members, aliceTeam } = await team();
     const dave = await w.account("dave");
-    await dave.vault.joinTeam("team-1", { invite: aliceTeam.owner().createInvite() });
+    await dave.vault.joinTeam("team-1", { invite: (await aliceTeam.owner().createInvite()) });
     const real = (await members.alice!.store.get(memberKeysKey("dave"))) as { invite: unknown };
     const other = forgeMemberKeys("dave", 1, strangerKeys());
     // Other keys under dave's account, with dave's invite field.
@@ -86,14 +86,14 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
     // Another team: alice owns team-2 too, and a team-1 invite proves nothing there.
     await members.alice!.vault.createTeam("team-2");
     const team2 = await members.alice!.vault.openTeam("team-2");
-    await w.server.as("frank").commit([{ op: "create", key: memberKeysKey("frank", 1, "team-2"), record: provenRecord(aliceTeam.owner().createInvite(), "frank", strangerKeys(), { teamId: "team-2" }) }]);
+    await w.server.as("frank").commit([{ op: "create", key: memberKeysKey("frank", 1, "team-2"), record: provenRecord((await aliceTeam.owner().createInvite()), "frank", strangerKeys(), { teamId: "team-2" }) }]);
     expect(await requestOf(team2.owner(), "frank")).toMatchObject({ status: "awaiting-approval", proof: "none" });
   });
 
   it("a ticket by a member who isn't an owner is refused at join, with nothing written, and proves nothing in a record", async () => {
     const { w, members, aliceTeam } = await team("bob");
     const bob = await bundleOf(members.bob!.vault);
-    const invite = inviteSignedBy(aliceTeam, bob.pairs.signing.secretKey);
+    const invite = await inviteSignedBy(aliceTeam, bob.pairs.signing.secretKey);
     const dave = await w.account("dave");
     await expect(dave.vault.joinTeam("team-1", { invite })).rejects.toEqual(trust("bad_signature"));
     expect(await members.alice!.store.get(memberKeysKey("dave"))).toBeNull();
@@ -105,7 +105,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
     const { w, members, aliceTeam } = await team("bob");
     await aliceTeam.owner().setOwners(["alice", "bob"]);
     const bobTeam = await members.bob!.vault.openTeam("team-1");
-    const invite = bobTeam.owner().createInvite();
+    const invite = await bobTeam.owner().createInvite();
     const dave = await w.account("dave");
     await dave.vault.joinTeam("team-1", { invite });
     const alice = await members.alice!.vault.openTeam("team-1");
@@ -119,7 +119,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
 
   it("an invite stops proving once its owner re-keys", async () => {
     const { w, members, aliceTeam } = await team();
-    const invite = aliceTeam.owner().createInvite();
+    const invite = await aliceTeam.owner().createInvite();
     const alice = members.alice!;
     await alice.vault.rekey("team-1", { phrase: alice.recoveryPhrase });
     // The owner's own reconcile approves its re-key and replaces its signing key in the owner list (D-47).
@@ -130,7 +130,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
 
   it("the invite's anchor is a root: a forged team served at the join is refused, with nothing written (TH-04)", async () => {
     const { w, members, aliceTeam } = await team();
-    const invite = aliceTeam.owner().createInvite();
+    const invite = await aliceTeam.owner().createInvite();
     const mallory = await w.account("mallory");
     await mallory.vault.joinTeam("team-1");
     const m = await bundleOf(mallory.vault);
@@ -145,7 +145,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
   it("a proof the server strips leaves a valid record that reads unproven", async () => {
     const { w, members, aliceTeam } = await team();
     const dave = await w.account("dave");
-    await dave.vault.joinTeam("team-1", { invite: aliceTeam.owner().createInvite() });
+    await dave.vault.joinTeam("team-1", { invite: (await aliceTeam.owner().createInvite()) });
     const { invite: _stripped, ...record } = (await members.alice!.store.get(memberKeysKey("dave"))) as Record<string, unknown>;
     members.alice!.store.replace(memberKeysKey("dave"), record);
     const request = await requestOf(aliceTeam.owner(), "dave");
@@ -157,13 +157,13 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
 
   it("a re-key carrying an invite isn't proven by it: an invite proves only a first join", async () => {
     const { members, aliceTeam } = await team("bob");
-    await members.bob!.store.commit([{ op: "create", key: memberKeysKey("bob", 2), record: provenRecord(aliceTeam.owner().createInvite(), "bob", strangerKeys(), { memberKeysVersion: 2 }) }]);
+    await members.bob!.store.commit([{ op: "create", key: memberKeysKey("bob", 2), record: provenRecord((await aliceTeam.owner().createInvite()), "bob", strangerKeys(), { memberKeysVersion: 2 }) }]);
     expect(await requestOf(aliceTeam.owner(), "bob")).toMatchObject({ status: "rekey-awaiting-approval", proof: "none" });
   });
 
   it("an invite bound to the invitee's account proves that account alone; another holder of the link can't use it (review 052 B)", async () => {
     const { w, members, aliceTeam } = await team();
-    const invite = aliceTeam.owner().createInvite({ accountId: "dave" });
+    const invite = await aliceTeam.owner().createInvite({ accountId: "dave" });
     const dave = await w.account("dave");
     await dave.vault.joinTeam("team-1", { invite });
     expect(await requestOf(aliceTeam.owner(), "dave")).toMatchObject({ proof: "invite", inviteIssuer: "alice", inviteBound: true });
@@ -178,13 +178,13 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
   it("an unbound invite reads as such", async () => {
     const { w, aliceTeam } = await team();
     const dave = await w.account("dave");
-    await dave.vault.joinTeam("team-1", { invite: aliceTeam.owner().createInvite() });
+    await dave.vault.joinTeam("team-1", { invite: (await aliceTeam.owner().createInvite()) });
     expect(await requestOf(aliceTeam.owner(), "dave")).toMatchObject({ proof: "invite", inviteBound: false });
   });
 
   it("Limit (TH-43): whoever holds the link makes a proven join; one link proving two accounts is reported", async () => {
     const { w, aliceTeam } = await team();
-    const invite = aliceTeam.owner().createInvite();
+    const invite = await aliceTeam.owner().createInvite();
     const dave = await w.account("dave");
     const erin = await w.account("erin");
     await dave.vault.joinTeam("team-1", { invite });
@@ -197,7 +197,7 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
   it("reconcile never approves a proven join (SP-22, D-31)", async () => {
     const { w, aliceTeam } = await team();
     const dave = await w.account("dave");
-    await dave.vault.joinTeam("team-1", { invite: aliceTeam.owner().createInvite() });
+    await dave.vault.joinTeam("team-1", { invite: (await aliceTeam.owner().createInvite()) });
     const report = await aliceTeam.owner().reconcile(["alice", "dave"]);
     expect(report.rotatedTo).toBeUndefined();
     expect(report.needsHuman).toContainEqual(expect.objectContaining({ accountId: "dave", reason: "awaiting-approval", proof: "invite" }));
@@ -207,10 +207,10 @@ describe("SP-24: an invite proves a joiner's keys (D-68)", () => {
   it("an invite is checked before anything is fetched or written: a malformed value is refused", async () => {
     const { w, members, aliceTeam } = await team();
     const dave = await w.account("dave");
-    const invite = aliceTeam.owner().createInvite();
+    const invite = await aliceTeam.owner().createInvite();
     await expect(dave.vault.joinTeam("team-1", { invite: invite.slice(0, -4) })).rejects.toSatisfy((e) => isConvoyError(e, "MALFORMED_RECORD"));
     await expect(dave.vault.joinTeam("team-1", { invite: "2" + invite.slice(1) })).rejects.toSatisfy((e) => isConvoyError(e, "UNSUPPORTED_VERSION"));
-    await expect(dave.vault.joinTeam("team-1", { invite: aliceTeam.inviteAnchor() })).rejects.toSatisfy((e) => isConvoyError(e, "MALFORMED_RECORD"));
+    await expect(dave.vault.joinTeam("team-1", { invite: (await aliceTeam.inviteAnchor()) })).rejects.toSatisfy((e) => isConvoyError(e, "MALFORMED_RECORD"));
     expect(await members.alice!.store.get(memberKeysKey("dave"))).toBeNull();
   });
 });

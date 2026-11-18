@@ -156,7 +156,7 @@ An account has one bundle of member keys per team. Bundles of different teams ar
 | Generation | By an owner's team session, per invite (§6.4). |
 | Storage | Never stored: the seed travels only in the invite link's fragment. The public half and the ticket are in the joiner's `member-keys` record. |
 | Access | Whoever holds the link: the joiner, and anyone it leaks to (TH-43). |
-| Rotation | None: a new invite makes a new pair. A ticket stops verifying when the owner who signed it re-keys or leaves the owner list. |
+| Rotation | None: a new invite makes a new pair. A ticket stops verifying when the owner who signed it re-keys or leaves the owner list, and verifies again if that owner is named again with the same keys (TH-43). |
 | Recovery | None: the owner makes a new link. |
 | Destruction | The joiner's vault wipes the seed and the secret key after signing; the owner's session wipes the secret key after signing the ticket. |
 

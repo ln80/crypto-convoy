@@ -1,7 +1,8 @@
 /**
  * SP-06: A removed member can't open items encrypted after a rotation.
  * SP-07: the removing owner never writes below the version it wrote (review 057 C), nor reports a
- * rotation the server didn't store (review 059 A); no context writes below its device's anchor (review 059 B).
+ * rotation the server didn't store (review 059 A); no context writes below its device's anchor (review 059 B),
+ * nor makes an invite or anchor below it (review 061 D). Removing oneself is refused (review 061 E).
  * Threats: TH-14.
  */
 import { vaultInternals } from "../../src/account/vault.js";
@@ -12,6 +13,7 @@ import { ContentStore, addParts, read } from "../support/content-store.js";
 import { bundleOf } from "../support/forge.js";
 import { accessOf } from "../support/forge.js";
 import { team, keysHandle } from "../support/teams.js";
+import { decodeAnchor, decodeInvite } from "../../src/encoding/link.js";
 
 
 describe("SP-06: a removed member can't open what comes after the rotation", () => {
@@ -109,5 +111,27 @@ describe("SP-06: a removed member can't open what comes after the rotation", () 
     await draft.seal("after-removal");
     // Never tried below the anchor, so a server accepting stale writes gets none.
     expect(attempts).toEqual([fresh.currentVersion]);
+  });
+
+  it("an invite or anchor made in a stale context is rooted at its device's anchor (review 061 D)", async () => {
+    const { members } = await team("bob", "carol");
+    const alice = members.alice!;
+    const stale = await alice.vault.openTeam("team-1");
+    const fresh = await alice.vault.openTeam("team-1");
+    const { rotatedTo } = await fresh.owner().remove(["carol"]);
+    expect(stale.currentVersion).toBeLessThan(rotatedTo);
+    expect(decodeInvite(await stale.owner().createInvite()).anchor.version).toBe(rotatedTo);
+    const other = await alice.vault.openTeam("team-1");
+    const behind = await alice.vault.openTeam("team-1");
+    const { rotatedTo: next } = await other.owner().remove(["bob"]);
+    expect(decodeAnchor(await behind.inviteAnchor()).version).toBe(next);
+  });
+
+  it("removing oneself is refused before anything is written (review 061 E)", async () => {
+    const { members, aliceTeam } = await team("bob");
+    const commits = members.alice!.store.commits.length;
+    await expect(aliceTeam.owner().remove(["alice"])).rejects.toMatchObject({ code: "MALFORMED_RECORD" });
+    await expect(aliceTeam.owner().remove(["bob", "alice"])).rejects.toMatchObject({ code: "MALFORMED_RECORD" });
+    expect(members.alice!.store.commits.length).toBe(commits);
   });
 });
