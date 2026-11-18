@@ -1,6 +1,7 @@
 /**
  * SP-01: The server never holds a key that opens items.
  * SP-01: a draft is closed while it seals (review 063 B); a stream never starts once its draft is discarded (review 065 B).
+ * SP-01: `close()` while a write awaits its team key never stores a record under a wiped key (review 067 B).
  * Threats: TH-01, TH-29.
  */
 import { vaultInternals } from "../../src/account/vault.js";
@@ -12,6 +13,13 @@ import { outsider } from "../support/link-client.js";
 import { ContentStore } from "../support/content-store.js";
 import { team, keysHandle } from "../support/teams.js";
 import { replacePhrase } from "../support/fixtures.js";
+import { openItemKey, parseItem } from "../../src/records/item.js";
+import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
+
+/** Lets `depth` microtasks run. */
+async function ticks(depth: number): Promise<void> {
+  for (let i = 0; i < depth; i++) await Promise.resolve();
+}
 
 const text = (s: string) => new TextEncoder().encode(s);
 
@@ -99,4 +107,48 @@ describe("SP-01: no key that opens items, and no plaintext, in the key store or 
     ).rejects.toThrow(/sealed or discarded/);
     expect(chunks).toEqual([]);
   });
+
+  it("close() at any point of a seal, an inbox or a rotation never writes under the wiped key (review 067 B)", async () => {
+    const { members, aliceTeam } = await team("bob");
+    const alice = members.alice!;
+    const content = new ContentStore();
+    const before = aliceTeam.beginItem();
+    content.put("before", 0, before.addPart(text("history")));
+    await before.seal("before");
+    const zeros = new Uint8Array(32);
+    for (let depth = 0; depth < 40; depth++) {
+      const session = await alice.vault.openTeam("team-1");
+      const draft = session.beginItem();
+      draft.addPart(text("secret"));
+      const seal = draft.seal(`item-${depth}`).then(() => true, () => false);
+      const inbox = session.createInbox(`inbox-${depth}`).then(() => true, () => false);
+      await ticks(depth);
+      session.close();
+      if (await seal) {
+        const item = parseItem(await alice.store.get({ type: "item", teamId: "team-1", itemId: `item-${depth}` }), { teamId: "team-1", itemId: `item-${depth}` });
+        expect(() => openItemKey(item, zeros)).toThrow();
+        expect(openItemKey(item, await keyOf(aliceTeam, item.teamKeyVersion))).toHaveLength(32);
+      }
+      if (await inbox) {
+        const record = parseInbox(await alice.store.get({ type: "inbox", teamId: "team-1", inboxId: `inbox-${depth}` }), { teamId: "team-1", inboxId: `inbox-${depth}` });
+        expect(() => openInboxKey(record, zeros)).toThrow();
+      }
+    }
+    for (let depth = 0; depth < 40; depth++) {
+      const session = await alice.vault.openTeam("team-1");
+      const rotation = session.owner().rotate({ keep: ["bob"] }).then(() => true, () => false);
+      await ticks(depth);
+      session.close();
+      await rotation;
+    }
+    // bob, who holds only the newest version, walks back through every link to the item made first.
+    const bob = await members.bob!.vault.openTeam("team-1");
+    const item = await bob.openItem("before");
+    expect(new TextDecoder().decode(await item.part(0, content.fetcher("before", 0)))).toBe("history");
+  }, 120000);
 });
+
+/** A copy of a team key, from a session that stays open. */
+async function keyOf(session: Awaited<ReturnType<typeof team>>["aliceTeam"], version: number): Promise<Uint8Array> {
+  return sessionInternals(session).teamKey(version);
+}

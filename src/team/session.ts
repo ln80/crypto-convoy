@@ -35,6 +35,7 @@ export interface SessionInternals {
   readonly ports: TeamPorts;
   readonly teamId: string;
   readonly accountId: string;
+  /** A copy of a team key, for the caller to wipe (review 067 B). */
   teamKey(version: number): Promise<Uint8Array>;
   writeVersion(): number;
   current(): TeamKeyVersion;
@@ -182,12 +183,14 @@ export class TeamSession {
     return newItemDraft(this.#ports, (itemKey, manifest, itemId) => {
       checkId(itemId);
       return this.#atCurrentVersion(async (version) => {
-        const record = sealItem(
-          this.#ports.suite,
-          { teamId: this.teamId, itemId, teamKeyVersion: version, createdBy: this.accountId, createdAt: this.#ports.clock.now() },
-          await this.#teamKey(version),
-          itemKey,
-          manifest,
+        const record = await this.#withTeamKey(version, (teamKey) =>
+          sealItem(
+            this.#ports.suite,
+            { teamId: this.teamId, itemId, teamKeyVersion: version, createdBy: this.accountId, createdAt: this.#ports.clock.now() },
+            teamKey,
+            itemKey,
+            manifest,
+          ),
         );
         await commitTeam(this.#ports.store, [{ op: "create", key: { type: "item", teamId: this.teamId, itemId }, record: itemToJson(record) }]);
       });
@@ -217,7 +220,9 @@ export class TeamSession {
   async createInbox(inboxId: string): Promise<{ linkKey: string }> {
     checkId(inboxId);
     return this.#atCurrentVersion(async (version) =>
-      storeInbox(this.#ports, this.#ports.store, { teamId: this.teamId, inboxId, teamKeyVersion: version, createdBy: this.accountId }, await this.#teamKey(version)),
+      this.#withTeamKey(version, (teamKey) =>
+        storeInbox(this.#ports, this.#ports.store, { teamId: this.teamId, inboxId, teamKeyVersion: version, createdBy: this.accountId }, teamKey),
+      ),
     );
   }
 
@@ -231,7 +236,7 @@ export class TeamSession {
    */
   async inboxLinkKey(inboxId: string): Promise<string> {
     const inbox = await fetchInbox(this.#ports.store, this.teamId, inboxId);
-    const opened = openInboxKey(inbox, await this.#teamKey(inbox.teamKeyVersion));
+    const opened = await this.#withTeamKey(inbox.teamKeyVersion, (teamKey) => openInboxKey(inbox, teamKey));
     this.#ports.suite.wipe(opened.secretKey);
     return encodeLinkKey(inbox.publicKey);
   }
@@ -253,7 +258,7 @@ export class TeamSession {
    */
   async openSubmission(inboxId: string, submissionId: string, submissionRecord: unknown): Promise<OpenedSubmission> {
     const inbox = await fetchInbox(this.#ports.store, this.teamId, inboxId);
-    return openSubmissionRecord(this.#ports, inbox, await this.#teamKey(inbox.teamKeyVersion), submissionId, submissionRecord);
+    return this.#withTeamKey(inbox.teamKeyVersion, (teamKey) => openSubmissionRecord(this.#ports, inbox, teamKey, submissionId, submissionRecord));
   }
 
   async #fetchItem(itemId: string): Promise<Item> {
@@ -263,10 +268,14 @@ export class TeamSession {
   }
 
   async #itemKey(record: Item): Promise<Uint8Array> {
-    return openItemKey(record, await this.#teamKey(record.teamKeyVersion));
+    return this.#withTeamKey(record.teamKeyVersion, (teamKey) => openItemKey(record, teamKey));
   }
 
-  /** The key of `version`, opened through the chain from the version held (§6.2). Throws `NOT_GRANTED` above it. */
+  /**
+   * A copy of the key of `version`, opened through the chain from the version held (§6.2), for the
+   * caller to wipe: `close()` and every reload wipe the cache, and a call awaiting would otherwise
+   * write under the wiped key (review 067 B). Throws `NOT_GRANTED` above it.
+   */
   async #teamKey(version: number): Promise<Uint8Array> {
     this.#requireUsable();
     const own = this.#own;
@@ -275,7 +284,20 @@ export class TeamSession {
     for (let k = own.teamKeyVersion; k > version; k--) {
       if (!this.#keys.has(k - 1)) this.#keys.set(k - 1, openPreviousKey(this.#record(k), this.#keys.get(k)!));
     }
-    return this.#keys.get(version)!;
+    const key = this.#keys.get(version);
+    // Closed meanwhile: nothing to copy, and nothing is written.
+    if (!key) throw new ConvoyError("DECRYPTION_FAILED");
+    return key.slice();
+  }
+
+  /** Runs `use` with a copy of the key of `version`, wiped after. */
+  async #withTeamKey<T>(version: number, use: (key: Uint8Array) => T | Promise<T>): Promise<T> {
+    const key = await this.#teamKey(version);
+    try {
+      return await use(key);
+    } finally {
+      this.#ports.suite.wipe(key);
+    }
   }
 
   /**

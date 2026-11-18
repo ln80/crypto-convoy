@@ -234,7 +234,7 @@ Attack: deletes records or refuses to return them.
 
 Impact: users lose access to items or can't complete operations.
 
-Disposition: accepted. The library detects missing or inconsistent records and fails closed (it refuses rather than proceeding unsafely), but it can't force a server to store data. A wrap withheld while the account rotates isn't re-wrapped and stays with the retired version: `secureAccount` reports that team failed, and after `rotate()` it reads `not-joined` until support restores the wrap (D-58, SP-26).
+Disposition: accepted. The library detects missing or inconsistent records and fails closed (it refuses rather than proceeding unsafely), but it can't force a server to store data. A wrap withheld while the account rotates isn't re-wrapped and stays with the retired version: `secureAccount` reports that team failed, or re-keyed from an older wrap that still opens, the withheld keys lost; after `rotate()` the team reads `not-joined`, or opens from the older keys until an owner approves them again; support restores the wrap (D-58, SP-26, review 067 A).
 
 ### TH-29: Network attacker reads or alters traffic
 
@@ -392,7 +392,7 @@ Attack: extracts the account key from memory or storage.
 
 Impact: every team key and item the account can reach.
 
-Disposition: mitigated by SP-11 and SP-12 together, in one operation (`secureAccount`, D-36): rotation alone leaves the member keys the attacker could open, so access ends only when each team approves a re-key (TH-13), which the recovery phrase still proves (SP-23); the rotation doesn't carry a re-key still pending, which the attacker may have copied (§5.11, review 065 A). What the attacker opened before is accepted as lost. Accepted too: the retired version comes back on a device a server serves it to, or after a support restore, and opens with an unchanged PIN or phrase (SP-19): `secureAccount` with a new phrase and a different PIN, and the account's other devices reset, keep it to that. The attacker can also rewrite the recovery public key the recovery wrap names: the vault never uses it when the user types the phrase, reports it, and `secureAccount` repairs it (D-56); accepted, keys made without the phrase meanwhile (`createTeam`, `joinTeam`, an unproven `rekey`) carry the attacker's recovery key, so a server colluding with it can prove re-keys there after `secureAccount`, until an owner approves the user's re-key by hand.
+Disposition: mitigated by SP-11 and SP-12 together, in one operation (`secureAccount`, D-36): rotation alone leaves the member keys the attacker could open, so access ends only when each team approves a re-key (TH-13), which the recovery phrase still proves (SP-23); accepted, a proven re-key the attacker copied while it was pending is approved while the server hides the newer one (TH-13, review 065 A). What the attacker opened before is accepted as lost. Accepted too: the retired version comes back on a device a server serves it to, or after a support restore, and opens with an unchanged PIN or phrase (SP-19): `secureAccount` with a new phrase and a different PIN, and the account's other devices reset, keep it to that. The attacker can also rewrite the recovery public key the recovery wrap names: the vault never uses it when the user types the phrase, reports it, and `secureAccount` repairs it (D-56); accepted, keys made without the phrase meanwhile (`createTeam`, `joinTeam`, an unproven `rekey`) carry the attacker's recovery key, so a server colluding with it can prove re-keys there after `secureAccount`, until an owner approves the user's re-key by hand.
 
 ### TH-13: Member keys of one team leaked
 
@@ -402,7 +402,7 @@ Attack: extracts a member's private keys for one team.
 
 Impact: the attacker can open every team key version given to that member, and sign as that member.
 
-Disposition: mitigated by SP-12: the member gets new keys, approved by an owner in a rotation, so the old keys open nothing new; only the recovery key, never stored, can vouch for the replacement (SP-23). Past versions are accepted as lost. Accepted: a proven re-key the attacker copied while it was pending, with a server hiding the re-key that replaces it, is approved; the account's devices don't hold it and aren't `ready` (SP-22, review 065 A).
+Disposition: mitigated by SP-12: the member gets new keys, approved by an owner in a rotation, so the old keys open nothing new; only the recovery key, never stored, can vouch for the replacement (SP-23). Past versions are accepted as lost. Accepted: a proven re-key the attacker copied while it was pending, with a server hiding the re-key that replaces it, is approved, after `secureAccount` too; nothing reports it until the server lists the newer keys (SP-22, review 065 A, 067 A).
 
 ### TH-19: One team's compromise spreads to the user's other teams
 

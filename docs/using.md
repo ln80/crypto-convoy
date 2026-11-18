@@ -128,7 +128,7 @@ It rotates out holders no longer active (never owners), approves re-keys proven 
 | **Hand over or add an owner** | `owner.setOwners([...])`: a rotation with the new owner list; keeps every holder |
 | **Single owner warning** | Add a co-owner with `setOwners`: a team whose only owner loses every credential is frozen (TH-18) |
 
-Every access change is a rotation (D-37), so the team key version moves often. `draft.seal` and `createInbox` retry once by themselves when it moved; `STALE_VERSION` after that means the id is taken or writes keep racing; after a seal that failed with `STORE_ERROR`, the id may be taken by that seal itself, whose response was lost: open it before sealing again under another id, which would give two items one key (review 065 D). After `session.close()`, the session's `state` still reads as before, and its calls fail (`DECRYPTION_FAILED`, `MALFORMED_RECORD`): open the team again instead.
+Every access change is a rotation (D-37), so the team key version moves often. `draft.seal` and `createInbox` retry once by themselves when it moved; `STALE_VERSION` after that means the id is taken or writes keep racing; after a seal that failed with `STORE_ERROR`, the id may be taken by that seal itself, whose response was lost: open it before sealing again under another id, which would give two items one key (review 065 D). After `session.close()`, the session's `state` still reads as before; calls already running complete, and later ones fail (`DECRYPTION_FAILED`, `MALFORMED_RECORD`): open the team again instead (review 067 B). On a `ready` session, `NOT_GRANTED` for an item or an inbox means its record names a version above the current one, which the server altered: report it, don't wait for an approval (review 067 C).
 
 ### Errors
 

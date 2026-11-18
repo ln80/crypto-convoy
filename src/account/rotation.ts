@@ -1,5 +1,4 @@
 // Rotating the account key (§5.7, D-10, SP-11).
-import type { Anchor } from "../encoding/link.js";
 import { ConvoyError } from "../errors.js";
 import { callPort, type WriteOp } from "../ports.js";
 import { createMemberKeysWrap, memberKeysWrapToJson } from "../records/member-keys-wrap.js";
@@ -19,7 +18,6 @@ export async function rotateAccount(
   ports: AccountPorts,
   current: OpenAccount,
   input: { phrase: string; newPhrase?: string; newPin?: string },
-  heldVersion?: (teamId: string, newestFloor: Anchor) => Promise<number | undefined>,
 ): Promise<{ account: OpenAccount; teams: string[] }> {
   const { suite, deviceKeys } = ports;
   const { accountId } = current;
@@ -34,21 +32,11 @@ export async function rotateAccount(
   // Every wrap that opens, unchecked against its published keys: opening the team checks them, and a
   // rotation can't then be blocked by a planted bundle, nor made to drop a real one (D-58).
   const seen = new Set<string>();
-  const opened = await openedWraps(ports, current);
-  // With `heldVersion` (`secureAccount`), a team's bundles above the one its roster holds are pending
-  // re-keys the re-key replaces: a copy of one is never re-wrapped under the new key (§5.11, review 065 A).
-  const limits = new Map<string, number | undefined>();
-  if (heldVersion) {
-    for (const { wrap, bundle } of [...opened].sort((a, b) => b.wrap.memberKeysVersion - a.wrap.memberKeysVersion)) {
-      if (!limits.has(wrap.teamId)) limits.set(wrap.teamId, await heldVersion(wrap.teamId, bundle.floor));
-    }
-  }
-  for (const { wrap, bundle } of opened) {
+  for (const { wrap, bundle } of await openedWraps(ports, current)) {
     const context = { accountId, teamId: wrap.teamId, memberKeysVersion: wrap.memberKeysVersion, accountKeyVersion: next.version };
     // A wrap listed twice is re-wrapped once (review 059 D): the batch would otherwise create one identity twice.
     const identity = `${wrap.teamId}\0${wrap.memberKeysVersion}`;
-    const limit = limits.get(wrap.teamId);
-    if (seen.has(identity) || (limit !== undefined && wrap.memberKeysVersion > limit)) {
+    if (seen.has(identity)) {
       suite.wipe(bundle.signingSeed, bundle.encryptionSecretKey);
       continue;
     }

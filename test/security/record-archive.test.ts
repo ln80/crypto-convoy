@@ -283,8 +283,8 @@ describe("SP-26: a record that fails its checks stops nothing (D-58, review 016 
       { op: "create", key: { type: "member-keys-wrap", ...context }, record: memberKeysWrapToJson(createMemberKeysWrap(cc1, context, account().key, raw)) },
     ]);
     expect((await bob.vault.openTeam("team-1")).failure).toEqual(trust("key_mismatch"));
-    // Securing the account still runs; above the roster's version, the planted bundle isn't re-wrapped, so the team re-keys (review 065 A).
-    expect(await bob.vault.secureAccount({ phrase: bob.recoveryPhrase, newPin: "5678" })).toEqual({ rekeyed: ["team-1"], failed: [] });
+    // The rotation re-wraps it without checking, so securing the account still runs; that team is reported.
+    expect(await bob.vault.secureAccount({ phrase: bob.recoveryPhrase, newPin: "5678" })).toEqual({ rekeyed: [], failed: ["team-1"] });
   });
 
   describe("a team whose bundles fail stops only that team, not the warnings or a phrase replacement (D-58, review 028 A)", () => {

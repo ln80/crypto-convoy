@@ -381,7 +381,7 @@ export class TeamOwner {
       // One record, roster included: a rotation is never half done (§6.6 step 5, D-34).
       await commitTeam(core.ports.store, [version.op]);
     } finally {
-      suite.wipe(nextKey);
+      suite.wipe(nextKey, currentKey);
     }
     await core.reload();
     // The session must stand on the version it wrote: a server serving the chain below it would keep

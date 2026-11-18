@@ -140,23 +140,6 @@ export async function accountTeams(ports: AccountPorts, account: OpenAccount): P
 }
 
 /**
- * The member keys version the account holds in a team: its entry in the roster of the chain verified
- * from the roots `rekeyTeam` uses (§5.11 step 1, review 065 A). Undefined without an entry or when
- * the chain fails: the caller then keeps every bundle, and the team's re-key fails on the same roots.
- */
-export async function heldVersion(ports: AccountPorts, accountId: string, teamId: string, newestFloor: Anchor, ownerAnchor?: Anchor): Promise<number | undefined> {
-  try {
-    const vault = ownerAnchor ? null : await vaultAnchorOf(ports, accountId, teamId);
-    const roots = ownerAnchor ? [ownerAnchor] : [newestFloor, vault].filter((a): a is Anchor => a !== null);
-    const chain = await verifiedChain(ports, teamId, roots);
-    return chain.records.at(-1)!.roster.find((e) => e.accountId === accountId)?.memberKeysVersion;
-  } catch (error) {
-    if (isConvoyError(error)) return undefined;
-    throw error;
-  }
-}
-
-/**
  * New member keys in one team (§6.8), with a recovery signature when `signer` is given. Their floor
  * is the tip of a chain that contains every root the vault holds (the newest bundle's floor and its
  * own anchor), or, given `ownerAnchor`, that anchor alone (D-54); the tip becomes the vault's anchor.

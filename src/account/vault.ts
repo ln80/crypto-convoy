@@ -35,7 +35,6 @@ import {
   samePhrase,
   teamsWithForeignKeys,
   teamsWithOldRecoveryKey,
-  heldVersion,
   type RekeyReport,
 } from "./recovery.js";
 import { rotateAccount } from "./rotation.js";
@@ -433,9 +432,7 @@ export class Vault {
       if (input.newPin !== undefined) await this.#refuseCurrentPin(current, input.newPin);
       const pin = input.newPin !== undefined ? { newPin: input.newPin } : {};
       const phrases = input.newPhrase !== undefined ? { phrase: input.phrase, newPhrase: pending! } : { phrase: input.phrase };
-      const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases }, (teamId, floor) =>
-        heldVersion(this.#ports, this.accountId, teamId, floor, anchors.get(teamId)),
-      );
+      const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases });
       const { account } = rotated;
       // Every team the rotation re-wrapped is re-keyed, whatever the first listing showed: one hidden
       // from it would keep the copied keys with no report (review 059 C).

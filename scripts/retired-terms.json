@@ -383,6 +383,12 @@
       "decision": "review 057 D",
       "use": "`takeLinkKey` clears the address bar and the current history entry; a non-extractable key stops scripts, not a copy of the profile's files",
       "allow": {}
+    },
+    {
+      "pattern": "leaves out (?:a|each) team's pending re-keys|never re-wraps a pending re-key|isn't held after `secureAccount`",
+      "decision": "review 067 A",
+      "use": "`secureAccount` re-wraps every wrap that opens; a proven re-key copied while pending is approved while the server hides the newer one (TH-13, accepted)",
+      "allow": {}
     }
   ]
 }
