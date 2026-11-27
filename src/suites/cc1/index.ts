@@ -2,7 +2,7 @@
 import { ristretto255, ristretto255_oprf } from "@noble/curves/ed25519.js";
 import { entropyToMnemonic, mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
-import { ConvoyError, decryptionFailed, malformed, trustFailure } from "../../errors.js";
+import { ConvoyError, decryptionFailed, malformed, trustFailure, wipedKey } from "../../errors.js";
 import type { Hasher, KeyPair, StreamPull, StreamPush, Suite } from "../suite.js";
 import { ED25519_SMALL_ORDER, X25519_LOW_ORDER, inList, isCanonicalScalar } from "./small-order.js";
 import { lib } from "./sodium.js";
@@ -41,12 +41,19 @@ function expectSize(value: Uint8Array, size: number, error: () => ConvoyError = 
   if (!(value instanceof Uint8Array) || value.length !== size) throw error();
 }
 
+// A key wiped while a call used it is all zeros: encrypting or signing with it would hand the
+// server a record it can open or a signature nobody verifies (plan 040).
+function expectLive(key: Uint8Array) {
+  if (lib().is_zero(key)) throw wipedKey();
+}
+
 function randomBytes(length: number): Uint8Array {
   return lib().randombytes_buf(length);
 }
 
 function streamPush(key: Uint8Array): StreamPush {
   expectSize(key, SIZES.key);
+  expectLive(key);
   const sodium = lib();
   const { state, header } = sodium.crypto_secretstream_xchacha20poly1305_init_push(key);
   return {
@@ -106,8 +113,13 @@ export const cc1: Suite = {
     for (const value of values) lib().memzero(value);
   },
 
+  isZero(value) {
+    return lib().is_zero(value);
+  },
+
   aeadEncrypt(key, nonce, ad, plaintext) {
     expectSize(key, SIZES.key);
+    expectLive(key);
     expectSize(nonce, SIZES.nonce);
     return lib().crypto_aead_xchacha20poly1305_ietf_encrypt(plaintext, ad, null, nonce, key);
   },
@@ -171,6 +183,8 @@ export const cc1: Suite = {
 
   sign(secretKey, message) {
     expectSize(secretKey, 64);
+    // The seed half: libsodium signs with it, so a wiped seed alone signs garbage.
+    expectLive(secretKey.subarray(0, 32));
     return lib().crypto_sign_detached(message, secretKey);
   },
 

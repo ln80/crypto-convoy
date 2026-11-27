@@ -1,4 +1,5 @@
 // member-keys-wrap (§4.3): a member's private keys for one team, under the account key.
+import { assertLive } from "../blocks/live.js";
 import { unwrap, wrap, type Wrapped } from "../blocks/wrap.js";
 import { Reader, bytes, string, u32, type Field } from "../encoding/canonical.js";
 import type { Anchor } from "../encoding/link.js";
@@ -77,6 +78,7 @@ export function createMemberKeysWrap(
   accountKey: Uint8Array,
   bundle: MemberKeyBundle,
 ): MemberKeysWrap {
+  assertLive(suite, bundle.signingSeed, bundle.encryptionSecretKey);
   const plaintext = concat(bundle.signingSeed, bundle.encryptionSecretKey, encodeFloor(bundle.floor));
   try {
     return { v: 1, suite, ...context, wrappedKeys: wrap(suite, accountKey, "member-keys-wrap", adFields(context), plaintext) };

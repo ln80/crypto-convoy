@@ -75,3 +75,9 @@ export const malformed = () => new ConvoyError("MALFORMED_RECORD");
 export const unsupported = () => new ConvoyError("UNSUPPORTED_VERSION");
 export const trustFailure = (reason: TrustReason) => new ConvoyError("TRUST_FAILURE", reason);
 export const decryptionFailed = () => new ConvoyError("DECRYPTION_FAILED");
+
+/**
+ * A key or secret was zeroed while a call still used it: a bug in the library, never an input
+ * (plan 040). A plain `Error`, like a closed session's, so no catch reads it as "not mine".
+ */
+export const wipedKey = () => new Error("crypto-convoy: a key was used after it was wiped");

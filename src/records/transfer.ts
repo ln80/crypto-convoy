@@ -1,4 +1,5 @@
 // Moving one team's member keys between contexts (§3.8, D-29). Never stored.
+import { assertLive } from "../blocks/live.js";
 import { open, seal } from "../blocks/seal.js";
 import { fromBase64url, toBase64url } from "../encoding/base64url.js";
 import { Reader, bytes, list, string, u32, type Field } from "../encoding/canonical.js";
@@ -48,6 +49,7 @@ export function sealTransfer(
   bundles: readonly TransferBundle[],
 ): string {
   checkBundles(bundles);
+  for (const b of bundles) assertLive(suite, b.signingSeed, b.encryptionSecretKey);
   const payload = list(bundles, (b) =>
     concat(u32(b.memberKeysVersion), bytes(b.signingSeed), bytes(b.encryptionSecretKey), encodeFloor(b.floor)),
   );

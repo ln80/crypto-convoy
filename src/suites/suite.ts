@@ -20,7 +20,13 @@ export interface Suite {
   equal(a: Uint8Array, b: Uint8Array): boolean;
   /** Best-effort zeroing: JavaScript can't guarantee erasure. */
   wipe(...values: Uint8Array[]): void;
+  /** Constant-time: whether every byte is zero, as a wiped key is. */
+  isZero(value: Uint8Array): boolean;
 
+  /**
+   * Encryption and signing refuse an all-zero key (for `sign`, an all-zero seed half) with a plain
+   * `Error`: a key wiped while a call used it (plan 040). Decryption doesn't check: a wrong key fails anyway.
+   */
   aeadEncrypt(key: Uint8Array, nonce: Uint8Array, ad: Uint8Array, plaintext: Uint8Array): Uint8Array;
   /** Throws `DECRYPTION_FAILED`. */
   aeadDecrypt(key: Uint8Array, nonce: Uint8Array, ad: Uint8Array, ciphertext: Uint8Array): Uint8Array;

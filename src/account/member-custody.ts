@@ -1,5 +1,6 @@
 // Member keys live under the account key, so creating and opening them runs in the vault (§5.8, §5.9).
 import type { Anchor } from "../encoding/link.js";
+import { assertLive } from "../blocks/live.js";
 import { ConvoyError, StoreConflictError, isConvoyError, trustFailure } from "../errors.js";
 import { decodeRequest, sealTransfer } from "../records/transfer.js";
 import { loadChain } from "../team/load.js";
@@ -35,6 +36,8 @@ export async function openedWraps(ports: AccountPorts, account: OpenAccount): Pr
       opened.push({ wrap, bundle: unwrapMemberKeys(wrap, account.key) });
     } catch (error) {
       if (!isConvoyError(error)) throw error;
+      // A wiped account key opens nothing: that is no reason to read every wrap as absent (plan 040).
+      assertLive(ports.suite, account.key);
     }
   }
   return opened;

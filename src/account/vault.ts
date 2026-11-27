@@ -147,6 +147,8 @@ export class Vault {
   #account: OpenAccount | null = null;
   /** Accounts the running calls hold, with how many hold each (review 069 A). */
   readonly #holds = new Map<OpenAccount, number>();
+  /** Counts `lock()` calls: an unlock that began before the last one doesn't open the vault (review 071 E). */
+  #locks = 0;
   /** A phrase shown to the user and not yet confirmed (§5.10). Memory only. */
   #pendingPhrase: string | null = null;
   /** Set when a PIN wrap's upgrade failed: reported, and not tried again by this vault (§5.4). */
@@ -175,6 +177,12 @@ export class Vault {
    * wipes it when it ends: wiping it under the call would wrap keys under zeros (review 069 A).
    */
   lock(): void {
+    this.#locks++;
+    this.#forget();
+  }
+
+  /** Forgets the open account, as `lock()` does, without counting as a lock: an unlock replacing the account. */
+  #forget(): void {
     const account = this.#account;
     this.#account = null;
     this.#pendingPhrase = null;
@@ -221,6 +229,7 @@ export class Vault {
    */
   async setup(pin: string): Promise<void> {
     const { suite, deviceKeys } = this.#ports;
+    const locks = this.#locks;
     const account: OpenAccount = { accountId: this.accountId, version: 1, key: suite.randomBytes(suite.sizes.key) };
     const { device, op } = newDevice(this.#ports, account);
     await commit(this.#ports, [
@@ -229,8 +238,13 @@ export class Vault {
       { op: "set-account-key-version", accountId: this.accountId, expected: null, accountKeyVersion: 1 },
     ]);
     await callPort(() => deviceKeys.setDevice(this.accountId, device));
-    await acceptVersion(this.#ports, account);
-    this.#account = account;
+    try {
+      await this.#open(account, locks);
+    } catch (error) {
+      // Locked meanwhile: the account exists, and the PIN unlocks it (review 071 E).
+      suite.wipe(account.key);
+      throw error;
+    }
   }
 
   /**
@@ -284,6 +298,7 @@ export class Vault {
 
   /** Unlocks with this device's key (§5.4). Throws `DEVICE_NOT_REGISTERED`, `TRUST_FAILURE` (`rollback`). */
   async unlock(): Promise<void> {
+    const locks = this.#locks;
     const device = await callPort(() => this.#ports.deviceKeys.getDevice(this.accountId));
     if (!device) throw new ConvoyError("DEVICE_NOT_REGISTERED");
     const version = await currentVersion(this.#ports, this.accountId);
@@ -291,7 +306,12 @@ export class Vault {
     // A device wrap that can't be read, or doesn't open, is no registration: the device registers again (D-58).
     const key = await openDeviceWrap(this.#ports, this.accountId, version, device);
     if (!key) throw new ConvoyError("DEVICE_NOT_REGISTERED");
-    await this.#open({ accountId: this.accountId, version, key });
+    try {
+      await this.#open({ accountId: this.accountId, version, key }, locks);
+    } catch (error) {
+      this.#ports.suite.wipe(key);
+      throw error;
+    }
   }
 
   /**
@@ -300,6 +320,7 @@ export class Vault {
    * `MALFORMED_RECORD`.
    */
   async unlockWithPin(pin: string): Promise<void> {
+    const locks = this.#locks;
     const version = await this.#requireVersion();
     const read = await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: version, method: "pin" });
     // Rotated with the phrase alone (D-40): no PIN until one is set, and no evaluation spent.
@@ -329,7 +350,7 @@ export class Vault {
         }
       }
       await this.#keepDevice(device);
-      await this.#open(account);
+      await this.#open(account, locks);
     } catch (error) {
       this.#ports.suite.wipe(account.key);
       throw error;
@@ -343,6 +364,7 @@ export class Vault {
    */
   async recover(phrase: string, newPin: string): Promise<void> {
     const { suite } = this.#ports;
+    const locks = this.#locks;
     const version = await this.#requireVersion();
     const read = await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: version, method: "recovery" });
     if (read.state === "absent") throw new ConvoyError("RECOVERY_NOT_SET_UP");
@@ -369,7 +391,7 @@ export class Vault {
       const { ops, device } = await this.#registration(account);
       if (ops.length > 0) await commit(this.#ports, ops);
       await this.#keepDevice(device);
-      await this.#open(account);
+      await this.#open(account, locks);
     } catch (error) {
       suite.wipe(key);
       throw error;
@@ -777,9 +799,14 @@ export class Vault {
     return version;
   }
 
-  async #open(account: OpenAccount) {
+  /**
+   * The vault takes `account`, unless `lock()` ran since the unlock began (`locks`): the lock wins, and
+   * the caller wipes what it opened (review 071 E).
+   */
+  async #open(account: OpenAccount, locks: number) {
     await acceptVersion(this.#ports, account);
-    this.lock();
+    if (this.#locks !== locks) throw new Error("crypto-convoy: the vault is locked");
+    this.#forget();
     this.#account = account;
   }
 }

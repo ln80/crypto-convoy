@@ -1,5 +1,6 @@
 // The recovery phrase as the account's root: setting it up, proving re-keys, securing the account (§5.6, §5.10, §5.11).
 import type { Anchor } from "../encoding/link.js";
+import { assertLive } from "../blocks/live.js";
 import { ConvoyError, isConvoyError } from "../errors.js";
 import { checkId } from "../encoding/json.js";
 import { verifiedChain } from "../team/load.js";
@@ -48,7 +49,11 @@ export async function storedRecoveryKey(
   try {
     return { present: true, parsed: true, key: openRecoveryPublicKey(read.wrap, account.key) };
   } catch (error) {
-    if (unreadable(error)) return { present: true, parsed: true, key: null };
+    // A wiped account key is no reason to read the recovery key as a mismatch (plan 040).
+    if (unreadable(error)) {
+      assertLive(ports.suite, account.key);
+      return { present: true, parsed: true, key: null };
+    }
     throw error;
   }
 }
@@ -88,6 +93,7 @@ export async function typedPhrase(ports: AccountPorts, account: OpenAccount, phr
       stored = openRecoveryPublicKey(wrap, account.key);
     } catch (error) {
       if (!unreadable(error)) throw error;
+      assertLive(suite, account.key);
     }
     return { signing, mismatch: stored === null || !suite.equal(stored, signing.publicKey) };
   } catch (error) {

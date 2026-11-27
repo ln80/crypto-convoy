@@ -13,7 +13,8 @@ import {
 } from "../../src/records/team-key-version.js";
 import type { RecordStore } from "../../src/ports.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
-import type { KeyPair } from "../../src/suites/suite.js";
+import { lib } from "../../src/suites/cc1/sodium.js";
+import type { KeyPair, Suite } from "../../src/suites/suite.js";
 import type { MemberBundle } from "../../src/team/context.js";
 
 /** Keys a member holds (AS-07): their newest bundle for the team. */
@@ -137,3 +138,26 @@ export async function accessOf(store: RecordStore, accountId: string, version: n
   const entry = rosterEntryOf(record, accountId);
   return entry ? { memberKeysVersion: entry.memberKeysVersion, open: (pair: KeyPair) => openRosterEntry(record, entry, pair) } : null;
 }
+
+/**
+ * `cc1` without its wiped-key checks (plan 040), for forging records and streams under an all-zero
+ * key, as a server would: the library itself refuses to.
+ */
+export const unguardedSuite: Suite = {
+  ...cc1,
+  aeadEncrypt: (key, nonce, ad, plaintext) => lib().crypto_aead_xchacha20poly1305_ietf_encrypt(plaintext, ad, null, nonce, key),
+  streamPush(key) {
+    const sodium = lib();
+    const { state, header } = sodium.crypto_secretstream_xchacha20poly1305_init_push(key);
+    return {
+      header,
+      push: (chunk, ad, final) =>
+        sodium.crypto_secretstream_xchacha20poly1305_push(
+          state,
+          chunk,
+          ad,
+          final ? sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE,
+        ),
+    };
+  },
+};

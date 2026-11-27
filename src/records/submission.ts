@@ -1,4 +1,5 @@
 // submission (§4.10): an envelope sealed to an inbox key, and its streamed parts.
+import { assertLive } from "../blocks/live.js";
 import { open, seal } from "../blocks/seal.js";
 import { streamDecrypt, streamDecryptChunks, streamEncrypt, streamEncryptChunks, type EncryptedStream } from "../blocks/stream.js";
 import { Reader, bytes, enc, string, u32, u64, type Field } from "../encoding/canonical.js";
@@ -59,6 +60,7 @@ export function sealSubmission(
   manifest: readonly ManifestEntry[],
 ): Submission {
   if (suite.isLowOrder(inboxPublicKey)) throw malformed();
+  assertLive(suite, contentKey);
   const body = enc(bytes(contentKey), u64(createdAt), encodeManifest(manifest));
   try {
     return { v: 1, suite, ...context, sealedEnvelope: seal(suite, inboxPublicKey, "submission", envelopeContext(context), body) };

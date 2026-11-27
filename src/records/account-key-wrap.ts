@@ -1,4 +1,5 @@
 // account-key-wrap (§4.1): the account key, wrapped for one unlock method.
+import { assertLive } from "../blocks/live.js";
 import { unwrap, wrap, type Wrapped } from "../blocks/wrap.js";
 import { bytes, optional, string, u32, u64, type Field } from "../encoding/canonical.js";
 import { b64, type JsonRecord } from "../encoding/json.js";
@@ -68,6 +69,7 @@ export function createAccountKeyWrap(
 ): AccountKeyWrap {
   checkMethodFields(context);
   if ((context.method === "recovery") !== (recoveryPublicKey !== undefined)) throw malformed();
+  assertLive(suite, accountKey);
   const wrappedAccountKey = wrap(suite, methodKey, "account-key-wrap", adFields(context), accountKey);
   return {
     v: 1,

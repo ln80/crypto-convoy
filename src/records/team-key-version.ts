@@ -1,4 +1,5 @@
 // team-key-version (§4.5): one link of the team key chain, with that version's owners.
+import { assertLive } from "../blocks/live.js";
 import { open, seal } from "../blocks/seal.js";
 import { verifyPayload } from "../blocks/sign.js";
 import { unwrap, wrap, wrappedHash, type Wrapped } from "../blocks/wrap.js";
@@ -116,6 +117,7 @@ interface NewTeamKeyVersion {
 
 /** Throws `MALFORMED_RECORD` past the §2 bounds (owners, roster, record size) or for a low-order key. */
 export function createTeamKeyVersion(suite: Suite, input: NewTeamKeyVersion): TeamKeyVersion {
+  assertLive(suite, input.teamKey, ...(input.previousKey ? [input.previousKey] : []));
   const owners = sortOwners(input.owners);
   checkSorted(owners, LIMITS.owners);
   const roster = [...input.roster]

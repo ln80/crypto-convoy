@@ -9,7 +9,7 @@ import { vaultInternals } from "../../src/account/vault.js";
 import { sessionInternals } from "../../src/team/session.js";
 import { describe, expect, it } from "vitest";
 import { decodeLinkKey } from "../../src/encoding/link.js";
-import { bundleOf } from "../support/forge.js";
+import { bundleOf, unguardedSuite } from "../support/forge.js";
 import { outsider } from "../support/link-client.js";
 import { ContentStore } from "../support/content-store.js";
 import { team, keysHandle } from "../support/teams.js";
@@ -18,7 +18,6 @@ import { openItemKey, parseItem } from "../../src/records/item.js";
 import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
 import { parseMemberKeysWrap, unwrapMemberKeys } from "../../src/records/member-keys-wrap.js";
 import { encryptItemPartStream } from "../../src/records/item.js";
-import { cc1 } from "../../src/suites/cc1/index.js";
 import { world } from "../support/fixtures.js";
 
 /** Lets `depth` microtasks run. */
@@ -208,7 +207,7 @@ describe("SP-01: no key that opens items, and no plaintext, in the key store or 
       yield new Uint8Array(4 * 1024 * 1024 + 1).fill(0x41);
     }
     const forged: Uint8Array[] = [];
-    for await (const chunk of encryptItemPartStream(cc1, new Uint8Array(32), 0, chosen(), () => undefined)) forged.push(chunk);
+    for await (const chunk of encryptItemPartStream(unguardedSuite, new Uint8Array(32), 0, chosen(), () => undefined)) forged.push(chunk);
     for (const [ciphertext, expected] of [[forged, "DECRYPTION_FAILED"], [[content.get("x", 0)], "ok"]] as const) {
       const item = await aliceTeam.openItem("x");
       let release!: () => void;

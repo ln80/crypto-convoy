@@ -1,5 +1,6 @@
 // The three unlock methods and their wraps (§4.1, §5.3–§5.6).
 import { toBase64url } from "../encoding/base64url.js";
+import { assertLive } from "../blocks/live.js";
 import { ConvoyError, StoreConflictError, isConvoyError, trustFailure } from "../errors.js";
 import { callPort, type LocalDevice, type OprfPurpose, type WriteOp } from "../ports.js";
 import {
@@ -67,8 +68,10 @@ export async function openDeviceWrap(ports: AccountPorts, accountId: string, ver
   try {
     return openAccountKeyWrap(read.wrap, device.deviceKey);
   } catch (error) {
-    if (isConvoyError(error, "DECRYPTION_FAILED")) return null;
-    throw error;
+    if (!isConvoyError(error, "DECRYPTION_FAILED")) throw error;
+    // A wiped device key is no reason to read the device as unregistered (plan 040).
+    assertLive(ports.suite, device.deviceKey);
+    return null;
   }
 }
 
