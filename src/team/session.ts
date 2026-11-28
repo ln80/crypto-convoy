@@ -249,7 +249,7 @@ export class TeamSession {
    */
   async inboxLinkKey(inboxId: string): Promise<string> {
     const inbox = await fetchInbox(this.#ports.store, this.teamId, inboxId);
-    const opened = await this.#withTeamKey(inbox.teamKeyVersion, (teamKey) => openInboxKey(inbox, teamKey));
+    const opened = await this.#withTeamKey(inbox.teamKeyVersion, (teamKey) => openInboxKey(inbox, teamKey), true);
     this.#ports.suite.wipe(opened.secretKey);
     return encodeLinkKey(inbox.publicKey);
   }
@@ -271,7 +271,7 @@ export class TeamSession {
    */
   async openSubmission(inboxId: string, submissionId: string, submissionRecord: unknown): Promise<OpenedSubmission> {
     const inbox = await fetchInbox(this.#ports.store, this.teamId, inboxId);
-    return this.#withTeamKey(inbox.teamKeyVersion, (teamKey) => openSubmissionRecord(this.#ports, inbox, teamKey, submissionId, submissionRecord));
+    return this.#withTeamKey(inbox.teamKeyVersion, (teamKey) => openSubmissionRecord(this.#ports, inbox, teamKey, submissionId, submissionRecord), true);
   }
 
   async #fetchItem(itemId: string): Promise<Item> {
@@ -283,7 +283,7 @@ export class TeamSession {
   }
 
   async #itemKey(record: Item): Promise<Uint8Array> {
-    return this.#withTeamKey(record.teamKeyVersion, (teamKey) => openItemKey(record, teamKey));
+    return this.#withTeamKey(record.teamKeyVersion, (teamKey) => openItemKey(record, teamKey), true);
   }
 
   /**
@@ -291,13 +291,21 @@ export class TeamSession {
    * caller to wipe: `close()` and every reload wipe the cache, and a call awaiting would otherwise
    * write under the wiped key (review 067 B). Throws `NOT_GRANTED` above it.
    */
-  async #teamKey(version: number): Promise<Uint8Array> {
+  async #teamKey(version: number, read = false): Promise<Uint8Array> {
     this.#requireUsable();
     const own = this.#own;
     if (!own || version > own.teamKeyVersion || version < 1) throw new ConvoyError("NOT_GRANTED");
-    await this.#guard(() => this.#chainFrom(version));
+    // The chain this call extended, not the session's: a reload meanwhile replaces that one with a
+    // chain that may not reach `version` (review 076 E).
+    const chain = await this.#guard(() => this.#chainFrom(version));
+    // A reload meanwhile moved this session's access: a read looks once more from it, never a write,
+    // which keeps failing closed rather than land below a version the session verified (review 076 E, 077 C).
+    if (read && this.#own !== own) return this.#teamKey(version);
+    // Forgotten meanwhile (a reload, `close()`): nothing to open from, and nothing is written.
+    if (!this.#keys.has(own.teamKeyVersion)) throw new ConvoyError("DECRYPTION_FAILED");
     for (let k = own.teamKeyVersion; k > version; k--) {
-      if (!this.#keys.has(k - 1)) this.#keys.set(k - 1, openPreviousKey(this.#record(k), this.#keys.get(k)!));
+      const record = chain.records.find((r) => r.version === k)!;
+      if (!this.#keys.has(k - 1)) this.#keys.set(k - 1, openPreviousKey(record, this.#keys.get(k)!));
     }
     const key = this.#keys.get(version);
     // Closed meanwhile: nothing to copy, and nothing is written.
@@ -306,8 +314,8 @@ export class TeamSession {
   }
 
   /** Runs `use` with a copy of the key of `version`, wiped after. */
-  async #withTeamKey<T>(version: number, use: (key: Uint8Array) => T | Promise<T>): Promise<T> {
-    const key = await this.#teamKey(version);
+  async #withTeamKey<T>(version: number, use: (key: Uint8Array) => T | Promise<T>, read = false): Promise<T> {
+    const key = await this.#teamKey(version, read);
     try {
       return await use(key);
     } finally {
@@ -360,7 +368,7 @@ export class TeamSession {
     return this.currentVersion;
   }
 
-  /** Forgets this team's keys (best effort); every later call throws (review 069 C). */
+  /** Forgets this team's team keys (best effort); its member keys stay until the session is dropped (D-21). Every later call throws (review 069 C). */
   close(): void {
     this.#closed = true;
     this.#forgetKeys();
@@ -442,8 +450,11 @@ export class TeamSession {
 
   /** The verified chain reaching down to `version` (older records are fetched on demand). Throws `TRUST_FAILURE`. */
   async #chainFrom(version: number): Promise<VerifiedChain> {
-    const chain = await chainFrom(this.#ports, this.teamId, this.#requireChain(), version);
-    this.#chain = chain;
+    const base = this.#requireChain();
+    const chain = await chainFrom(this.#ports, this.teamId, base, version);
+    // Kept only if no reload replaced the chain meanwhile: a stale extension would otherwise put the
+    // session's chain below its own access (review 076 E).
+    if (this.#chain === base) this.#chain = chain;
     return chain;
   }
 

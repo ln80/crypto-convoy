@@ -248,28 +248,34 @@ function teamPorts({ suite, store, anchors, clock, settings }: AccountPorts): Te
 export async function exportBundles(ports: AccountPorts, account: OpenAccount, teamId: string, request: string): Promise<string> {
   const { suite } = ports;
   const receiver = decodeRequest(suite, request);
-  let bundles = await openBundles(ports, account, teamId);
-  if (bundles.length === 0) throw new ConvoyError("NOT_GRANTED");
-  const vault = await vaultAnchorOf(ports, account.accountId, teamId);
-  const chain = await loadChain(ports, account.accountId, teamId, bundles, vault ? [vault] : []);
-  const tip = chain.records.at(-1)!;
-  const tipHash = chain.hashes.get(tip.version)!;
-  await recordVaultAnchor(ports, account.accountId, teamId, { version: tip.version, hash: tipHash });
-  bundles = await maintainBundles(ports, account, teamId, bundles, tip, tipHash);
-  return sealTransfer(
-    suite,
-    receiver,
-    { accountId: account.accountId, teamId },
-    bundles.map((b) => ({
-      memberKeysVersion: b.memberKeysVersion,
-      // libsodium's Ed25519 secret key is seed ‖ public key.
-      signingSeed: b.pairs.signing.secretKey.subarray(0, 32),
-      encryptionSecretKey: b.pairs.encryption.secretKey,
-      // The tip this export verified, whether or not the wrap's replace was written: a server that
-      // refuses that write can't send the receiver back below what the vault saw (review 055 A).
-      floor: { version: tip.version, hash: tipHash },
-    })),
-  );
+  const opened = await openBundles(ports, account, teamId);
+  let bundles = opened;
+  // The export owns what it opened: wiped once sealed, or on any failure first (review 076 E, 077 D).
+  try {
+    if (bundles.length === 0) throw new ConvoyError("NOT_GRANTED");
+    const vault = await vaultAnchorOf(ports, account.accountId, teamId);
+    const chain = await loadChain(ports, account.accountId, teamId, bundles, vault ? [vault] : []);
+    const tip = chain.records.at(-1)!;
+    const tipHash = chain.hashes.get(tip.version)!;
+    await recordVaultAnchor(ports, account.accountId, teamId, { version: tip.version, hash: tipHash });
+    bundles = await maintainBundles(ports, account, teamId, bundles, tip, tipHash);
+    return sealTransfer(
+      suite,
+      receiver,
+      { accountId: account.accountId, teamId },
+      bundles.map((b) => ({
+        memberKeysVersion: b.memberKeysVersion,
+        // libsodium's Ed25519 secret key is seed ‖ public key.
+        signingSeed: b.pairs.signing.secretKey.subarray(0, 32),
+        encryptionSecretKey: b.pairs.encryption.secretKey,
+        // The tip this export verified, whether or not the wrap's replace was written: a server that
+        // refuses that write can't send the receiver back below what the vault saw (review 055 A).
+        floor: { version: tip.version, hash: tipHash },
+      })),
+    );
+  } finally {
+    for (const b of opened) suite.wipe(b.pairs.signing.secretKey, b.pairs.encryption.secretKey);
+  }
 }
 
 /** The owners of the newest verified version, read in the vault for the last-owner rule (§5.9). */

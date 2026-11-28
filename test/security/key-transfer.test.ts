@@ -2,7 +2,8 @@
  * SP-02: A team session only holds its own team's keys, also across contexts.
  * Threats: TH-19, TH-39.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { cc1 } from "../../src/suites/cc1/index.js";
 import { vaultInternals } from "../../src/account/vault.js";
 import { fromBase64url, toBase64url } from "../../src/encoding/base64url.js";
 import { createTeamKeyReceiver } from "../../src/team/receiver.js";
@@ -103,5 +104,28 @@ describe("SP-02: a team's keys reach only the receiver that asked, for that team
     const { alice, page } = await setup();
     const anyone = await createTeamKeyReceiver("alice", "team-1");
     expect((await anyone.openTeam(page, await alice.vault.exportTeamKeys("team-1", anyone.request))).state).toBe("ready");
+  });
+});
+
+describe("SP-02: an export and a receiver wipe the copies they own (review 076 E, 077 D)", () => {
+  it("the export's opened bundles and the receiver's seeds are wiped; the page's session still works", async () => {
+    const { alice, aliceTeam, page } = await setup();
+    const content = new ContentStore();
+    await addParts(aliceTeam.beginItem(), content, "item-1", ["kept working"]).seal("item-1");
+    const wiped: Uint8Array[] = [];
+    const wipe = cc1.wipe.bind(cc1);
+    const spy = vi.spyOn(cc1, "wipe").mockImplementation((...values: Uint8Array[]) => {
+      wiped.push(...values);
+      wipe(...values);
+    });
+    const receiver = await createTeamKeyReceiver("alice", "team-1");
+    const transfer = await alice.vault.exportTeamKeys("team-1", receiver.request);
+    // The export's signing secret keys (64 bytes) went through wipe.
+    expect(wiped.filter((v) => v.length === 64).length).toBeGreaterThan(0);
+    wiped.length = 0;
+    const session = await receiver.openTeam(page, transfer);
+    expect(wiped.filter((v) => v.length === 32).length).toBeGreaterThan(0);
+    spy.mockRestore();
+    expect(read(await (await session.openItem("item-1")).part(0, content.get("item-1", 0)))).toBe("kept working");
   });
 });

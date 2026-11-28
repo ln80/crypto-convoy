@@ -398,3 +398,28 @@ describe("SP-01: a buffered part read started before close() keeps its key (revi
     expect(new TextDecoder().decode(plaintext)).toBe("history");
   });
 });
+
+describe("SP-01: a read racing a reload of its session still opens a valid item (review 076 E)", () => {
+  it("openItem of an older item while the session reloads, at every depth", async () => {
+    const { team } = await import("../support/teams.js");
+    const { sessionInternals } = await import("../../src/team/session.js");
+    const { aliceTeam, members } = await team("bob");
+    const draft = aliceTeam.beginItem();
+    draft.addPart(text("history"));
+    await draft.seal("item-1");
+    const bob = await members.bob!.vault.openTeam("team-1");
+    const failures: string[] = [];
+    for (let depth = 0; depth < 60; depth++) {
+      // A new version each trial: the reload moves bob's access, and clears its key cache, mid-read.
+      await aliceTeam.owner().rotate({ keep: ["bob"] });
+      const reloading = sessionInternals(bob).reload();
+      await ticks(depth);
+      await bob.openItem("item-1").then(
+        () => undefined,
+        (e: Error) => failures.push(`${depth}: ${e.message}`),
+      );
+      await reloading;
+    }
+    expect(failures).toEqual([]);
+  }, 120_000);
+});

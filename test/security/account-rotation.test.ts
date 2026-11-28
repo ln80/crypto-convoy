@@ -481,3 +481,74 @@ describe("SP-09, SP-11: a rotation racing another device of the account (review 
     expect(await laptop.store.getAccountKeyVersion("alice")).toBe(2);
   });
 });
+
+describe("SP-07: the vault's account version only goes up (review 076 D, 077 E)", () => {
+  /** Holds the rotation's switch until `release()`. */
+  function holdSwitch(store: { inner: { commit: (ops: never) => Promise<void> } }) {
+    const inner = store.inner;
+    const commit = inner.commit.bind(inner);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let reached!: () => void;
+    const atSwitch = new Promise<void>((r) => (reached = r));
+    vi.spyOn(inner, "commit").mockImplementation(async (ops: never) => {
+      const isSwitch = (ops as { op: string; expected?: number | null }[]).some((op) => op.op === "set-account-key-version" && op.expected !== null);
+      if (isSwitch) {
+        reached();
+        await gate;
+      }
+      return commit(ops);
+    });
+    return { release, atSwitch };
+  }
+
+  it("an unlock that ends during secureAccount: the vault ends at the new version, its teams ready", async () => {
+    const w = world();
+    const a = await w.account("alice");
+    await a.vault.createTeam("team-1");
+    const held = holdSwitch(a.store as never);
+    const securing = a.vault.secureAccount({ phrase: a.recoveryPhrase, newPin: "9999" });
+    await held.atSwitch;
+    await a.vault.unlock();
+    held.release();
+    expect(await securing).toEqual({ rekeyed: ["team-1"], failed: [] });
+    vi.restoreAllMocks();
+    expect(vaultInternals(a.vault).account().version).toBe(2);
+    expect((await a.vault.openTeam("team-1")).state).toBe("ready");
+  });
+
+  it("a lock, then an unlock a rotation overtakes: STALE_VERSION, the vault stays locked, and unlocking again works", async () => {
+    const w = world();
+    const a = await w.account("alice");
+    await a.vault.createTeam("team-1");
+    const held = holdSwitch(a.store as never);
+    const rotating = a.vault.rotate({ phrase: a.recoveryPhrase, newPin: "9999" });
+    await held.atSwitch;
+    a.vault.lock();
+    // The unlock reads version 1 and opens its device wrap, then waits until the rotation switched.
+    const get = a.store.get.bind(a.store);
+    let unlockReadDone!: () => void;
+    const unlockRead = new Promise<void>((r) => (unlockReadDone = r));
+    let afterRotation!: () => void;
+    const rotated = new Promise<void>((r) => (afterRotation = r));
+    vi.spyOn(a.store, "get").mockImplementation(async (key) => {
+      const result = await get(key);
+      const k = key as { type: string; method?: string };
+      if (k.type === "account-key-wrap" && k.method === "device") {
+        unlockReadDone();
+        await rotated;
+      }
+      return result;
+    });
+    const unlocking = a.vault.unlock();
+    await unlockRead;
+    held.release();
+    await rotating;
+    afterRotation();
+    await expect(unlocking).rejects.toEqual(expect.objectContaining({ code: "STALE_VERSION" }));
+    vi.restoreAllMocks();
+    expect(a.vault.isUnlocked).toBe(false);
+    await a.vault.unlock();
+    expect(vaultInternals(a.vault).account().version).toBe(2);
+  });
+});

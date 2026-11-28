@@ -88,6 +88,8 @@ export async function createTeamKeyReceiver(accountId: string, teamId: string): 
         if (isConvoyError(error, "TRUST_FAILURE")) return TeamSession.failed(teamPorts, accountId, teamId, error);
         throw error;
       }
+      // The seeds are copied into the key pairs; the encryption secrets are the pairs' own (review 077 D).
+      for (const b of opened) suite.wipe(b.signingSeed);
       return TeamSession.open(teamPorts, accountId, teamId, bundles);
     },
   };

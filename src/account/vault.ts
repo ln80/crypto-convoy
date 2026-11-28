@@ -217,7 +217,11 @@ export class Vault {
 
   /** After a rotation: the vault takes the new version, unless it was locked or unlocked again meanwhile. */
   #replace(current: OpenAccount, next: OpenAccount): void {
-    if (this.#account !== current) return;
+    // Locked meanwhile: it stays locked (review 069 A). Unlocked meanwhile at a newer version: kept.
+    const held = this.#account;
+    if (held === null || held.version >= next.version) return;
+    // The account it started from, or an older one an unlock installed meanwhile (review 076 D).
+    if (held !== current && !this.#holds.has(held)) this.#ports.suite.wipe(held.key);
     this.#account = next;
     this.#pendingPhrase = null;
     this.#recoveryMismatch = false;
@@ -809,7 +813,14 @@ export class Vault {
    */
   async #open(account: OpenAccount, locks: number) {
     await acceptVersion(this.#ports, account);
+    const seen = await callPort(() => this.#ports.deviceKeys.getAccountKeyVersion(this.accountId));
+    // Nothing awaits from here to the assignment: a lock meanwhile wins (review 071 E).
     if (this.#locks !== locks) throw new Error("crypto-convoy: the vault is locked");
+    // The vault's version only goes up, and never below the one this device accepted: a rotation
+    // overtook this unlock, which then unlocks again (review 076 D, 077 E).
+    if ((seen !== null && seen > account.version) || (this.#account !== null && this.#account.version > account.version)) {
+      throw new ConvoyError("STALE_VERSION");
+    }
     this.#forget();
     this.#account = account;
   }
