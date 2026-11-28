@@ -46,6 +46,19 @@
         "MUT_SEAL_TO_REMOVED": "team_key_reaches_only_rostered_accounts"
       }
     },
+    "invite.spthy": {
+      "lemmas": {
+        "executable": "verified",
+        "proven_keys_come_from_the_link": "verified",
+        "bound_invite_proves_only_its_account": "verified",
+        "attack_TH43_link_holder": "verified",
+        "attack_TH04_server_delivered": "verified"
+      },
+      "mutations": {
+        "MUT_NO_TICKET_CHECK": "proven_keys_come_from_the_link",
+        "MUT_UNBOUND_READ": "bound_invite_proves_only_its_account"
+      }
+    },
     "recovery.spthy": {
       "lemmas": {
         "phrase_key_secret": "verified",

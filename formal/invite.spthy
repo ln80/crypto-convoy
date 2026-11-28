@@ -1,0 +1,158 @@
+theory Invite
+begin
+
+/*
+ * The invite proof, the owner's side (protocol §3.5, §4.2, §6.4, §6.9, D-68, SP-24; plan 044).
+ *
+ * An owner's client draws an invite seed, derives its key pair, and signs a ticket: the invite public
+ * key bound to the team, and, for a bound invite (review 052 B), to the invitee's account. The link
+ * carries the seed and the ticket. A joiner publishes its member keys with a signature by the invite
+ * key over its team, account and keys. An owner's client reads those keys as invite-proven when the
+ * ticket verifies under the team's owner key and the invite key signed exactly those keys for that
+ * account; a bound ticket counts for its invitee only. A human still approves (D-31): the lemmas are
+ * about what reads as proven, which is what the human relies on.
+ *
+ * Abstractions (formal/README.md):
+ * - Signatures are ideal (`signing` builtin). One owner per team, never replaced: an invite that
+ *   stops proving once its owner re-keys or leaves (D-68) needs owner changes, not modelled.
+ * - The joiner's check of the chain from the link's anchor is `chain.spthy`'s
+ *   (`anchored_join_holds_the_real_version`), not repeated: here the joiner is honest and holds the link.
+ * - The server is the attacker: it publishes any member keys under any account and serves any record.
+ *   It reads a link only where a rule says so: delivered through the server (TH-04), or kept by
+ *   someone it reached, a removed member or a turned-down invitee (TH-43).
+ * - A link the owner delivers itself travels on an authentic, secret channel to the person it names
+ *   (the integration's duty, D-68): `Deliver_by_owner`.
+ *
+ * Mutations (scripts/check-formal.mjs):
+ * - MUT_NO_TICKET_CHECK: the proof reads without checking the ticket.
+ * - MUT_UNBOUND_READ: a bound ticket counts for any account.
+ */
+
+builtins: signing
+
+restriction Eq:
+  "All x y #i. Eq(x, y) @ #i ==> x = y"
+
+restriction OneOwner:
+  "All t o p #i #j. Owner(t, o) @ #i & Owner(t, p) @ #j ==> #i = #j"
+
+// §6.3: a team and its owner, whose public key the members verified along the chain.
+rule Owner:
+  [ Fr(~osk) ]
+  --[ Owner($T, $O) ]->
+  [ !OwnerKey($T, $O, ~osk), !TeamOwner($T, pk(~osk)), Out(pk(~osk)) ]
+
+// TH-17: an owner signing key is stolen.
+rule Reveal_owner:
+  [ !OwnerKey(T, O, osk) ] --[ RevealOwner(T) ]-> [ Out(osk) ]
+
+// §6.4 step 1: an unbound invite: the ticket binds the invite public key to the team.
+rule Create_invite:
+  [ !OwnerKey($T, $O, osk), Fr(~seed) ]
+  --[ Invite($T, ~seed, 'unbound') ]->
+  [ !Link($T, ~seed, sign(<'invite-ticket', $T, pk(~seed), 'unbound'>, osk), 'unbound') ]
+
+// Review 052 B: a bound invite: the ticket also names the invitee's account.
+rule Create_bound_invite:
+  [ !OwnerKey($T, $O, osk), Fr(~seed) ]
+  --[ Invite($T, ~seed, $J) ]->
+  [ !Link($T, ~seed, sign(<'invite-ticket', $T, pk(~seed), $J>, osk), $J) ]
+
+// The owner delivers the link itself, to the person it invites, outside the server (D-68). An
+// unbound link goes to anyone the owner chooses; a bound one to its invitee.
+rule Deliver_by_owner_unbound:
+  [ !Link(T, seed, tk, 'unbound') ]
+  --[ DeliveredTo(T, seed, $J) ]->
+  [ !Holds($J, T, seed, tk, 'unbound') ]
+
+rule Deliver_by_owner_bound:
+  [ !Link(T, seed, tk, J) ]
+  --[ DeliveredTo(T, seed, J) ]->
+  [ !Holds(J, T, seed, tk, J) ]
+
+// TH-04: the link goes through the server (or a redirect it answers): the server reads it.
+rule Deliver_by_server:
+  [ !Link(T, seed, tk, b) ]
+  --[ LinkViaServer(T, seed) ]->
+  [ Out(<seed, tk, b>) ]
+
+// TH-43: someone who received the link keeps it and hands it on: a removed member, a turned-down invitee.
+rule Link_kept:
+  [ !Holds(J, T, seed, tk, b) ]
+  --[ LinkKept(T, seed) ]->
+  [ Out(<seed, tk, b>) ]
+
+// §6.4 step 3, §4.2: the joiner publishes its keys, signed by the invite key, with the ticket.
+rule Join:
+  [ !Holds($J, T, seed, tk, b), Fr(~k) ]
+  --[ Joined($J, T, pk(~k), seed) ]->
+  [ Out(<'mk', T, $J, pk(~k), pk(seed), tk, b, sign(<'member-keys-invite', T, $J, pk(~k)>, seed)>) ]
+
+// §6.9: an owner's client reads served keys as invite-proven: the ticket verifies under the team's
+// owner key, the invite key signed exactly those keys for that account, and a bound ticket names it.
+#ifdef MUT_NO_TICKET_CHECK
+rule Read_proof:
+  [ !TeamOwner(T, opk), In(<'mk', T, A, k, ipk, tk, b, s>) ]
+  --[ Eq(verify(s, <'member-keys-invite', T, A, k>, ipk), true), Bound(b, A), ReadAsProven(T, A, k, ipk, b) ]->
+  [ ]
+#else
+rule Read_proof:
+  [ !TeamOwner(T, opk), In(<'mk', T, A, k, ipk, tk, b, s>) ]
+  --[ Eq(verify(tk, <'invite-ticket', T, ipk, b>, opk), true),
+      Eq(verify(s, <'member-keys-invite', T, A, k>, ipk), true),
+      Bound(b, A),
+      ReadAsProven(T, A, k, ipk, b) ]->
+  [ ]
+#endif
+
+// Review 052 B: a bound ticket's proof counts for its invitee alone; an unbound one for any account.
+#ifdef MUT_UNBOUND_READ
+restriction BoundTicket:
+  "All b a #i. Bound(b, a) @ #i ==> T"
+#else
+restriction BoundTicket:
+  "All b a #i. Bound(b, a) @ #i ==> b = 'unbound' | b = a"
+#endif
+
+// An owner-delivered invite yields keys read as proven, with nothing revealed.
+lemma executable:
+  exists-trace
+  "Ex t a k seed #i #j. Joined(a, t, k, seed) @ #i & ReadAsProven(t, a, k, pk(seed), 'unbound') @ #j
+     & not (Ex u #r. RevealOwner(u) @ #r)
+     & not (Ex u s #r. LinkViaServer(u, s) @ #r)
+     & not (Ex u s #r. LinkKept(u, s) @ #r)"
+
+// SP-24, review 047 B: keys read as invite-proven for an account were made by that account with the
+// invite, unless the owner key was stolen (TH-17) or the link reached the attacker (TH-04, TH-43).
+// The server alone substitutes no joiner's keys.
+lemma proven_keys_come_from_the_link:
+  "All t a k ipk b #i. ReadAsProven(t, a, k, ipk, b) @ #i
+     ==> (Ex seed #j. ipk = pk(seed) & Joined(a, t, k, seed) @ #j)
+       | (Ex #r. RevealOwner(t) @ #r)
+       | (Ex seed #r. ipk = pk(seed) & LinkViaServer(t, seed) @ #r)
+       | (Ex seed #r. ipk = pk(seed) & LinkKept(t, seed) @ #r)"
+
+// Review 052 B: a bound invite's proof counts only for its invitee's account, even once the link
+// leaked, unless the owner key was stolen.
+lemma bound_invite_proves_only_its_account:
+  "All t a k ipk b #i. ReadAsProven(t, a, k, ipk, b) @ #i & not (b = 'unbound')
+     ==> b = a | (Ex #r. RevealOwner(t) @ #r)"
+
+// TH-43, accepted: someone holding an unbound link proves keys of its own, for an account the owner
+// never invited.
+lemma attack_TH43_link_holder:
+  exists-trace
+  "Ex t a k seed #i #r. ReadAsProven(t, a, k, pk(seed), 'unbound') @ #i & LinkKept(t, seed) @ #r
+     & not (Ex #j. Joined(a, t, k, seed) @ #j)
+     & not (Ex #o. RevealOwner(t) @ #o)"
+
+// TH-04, accepted: a link the server delivered lets the server prove keys of its own for the joiner's
+// account.
+lemma attack_TH04_server_delivered:
+  exists-trace
+  "Ex t a k seed #i #r #d. ReadAsProven(t, a, k, pk(seed), 'unbound') @ #i & LinkViaServer(t, seed) @ #r
+     & DeliveredTo(t, seed, a) @ #d
+     & not (Ex #j. Joined(a, t, k, seed) @ #j)
+     & not (Ex #o. RevealOwner(t) @ #o)"
+
+end
