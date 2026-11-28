@@ -173,6 +173,7 @@ export async function rekeyTeam(
   await commit(ports, newMemberKeys(ports, account, teamId, await nextMemberKeysVersion(ports, account, teamId), options).ops);
   await recordVaultAnchor(ports, account.accountId, teamId, floor, ownerAnchor !== undefined);
   // An owner's anchor replaces every root of this context, its local anchor included: the device it runs on opens the repaired chain (D-54).
+  // In a split layout (no `anchors` here) the receiving context's anchor isn't replaced: clear it there and transfer again (D-54, review 073 G).
   // The store only advances (§12): replacing deletes first.
   if (ownerAnchor && ports.anchors) {
     const anchors = ports.anchors;

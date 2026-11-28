@@ -33,6 +33,8 @@ export async function storeInbox(
 }
 
 export async function fetchInbox(store: RecordStore, teamId: string, inboxId: string): Promise<Inbox> {
+  // A caller's bad id is `MALFORMED_RECORD`, before the store is asked (§9, review 073 G).
+  checkId(inboxId);
   const json = await callPort(() => store.get({ type: "inbox", teamId, inboxId }));
   if (json === null || json === undefined) throw new ConvoyError("STORE_ERROR");
   return parseInbox(json, { teamId, inboxId });
@@ -70,6 +72,7 @@ export function openSubmissionRecord(
   submissionId: string,
   json: unknown,
 ): OpenedSubmission {
+  checkId(submissionId);
   const { teamId, inboxId } = inbox;
   const record = parseSubmission(json, { teamId, inboxId, submissionId });
   const inboxKey = openInboxKey(inbox, teamKey);

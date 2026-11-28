@@ -263,6 +263,8 @@ export class TeamSession {
   }
 
   async #fetchItem(itemId: string): Promise<Item> {
+    // A caller's bad id is `MALFORMED_RECORD`, before the store is asked (§9, review 073 G).
+    checkId(itemId);
     const json = await callPort(() => this.#ports.store.get({ type: "item", teamId: this.teamId, itemId }));
     if (json === null || json === undefined) throw new ConvoyError("STORE_ERROR");
     return parseItem(json, { teamId: this.teamId, itemId });

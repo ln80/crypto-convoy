@@ -1,4 +1,5 @@
 // What a client outside the team can do (§7.3, §7.5): no account and no store.
+import { checkId } from "../encoding/json.js";
 import { decodeLinkKey } from "../encoding/link.js";
 import { resolveSettings, systemClock, type Clock, type Settings } from "../ports.js";
 import { parseItem } from "../records/item.js";
@@ -30,6 +31,9 @@ export async function createLinkClient(options: LinkClientOptions = {}): Promise
   const ports = { suite: CURRENT_SUITE, clock: options.clock ?? systemClock, settings: resolveSettings(options.settings) };
   return {
     openSharedItem: (linkKey, teamId, itemId, itemRecord) => {
+      // A caller's bad id is `MALFORMED_RECORD`, never a context mismatch (§9, review 073 G).
+      checkId(teamId);
+      checkId(itemId);
       const record = parseItem(itemRecord, { teamId, itemId });
       return openedItem(ports, record, decodeLinkKey(linkKey));
     },

@@ -454,7 +454,7 @@ describe("SP-09, SP-11: a rotation racing another device of the account (review 
     const inner = store.inner;
     const commit = inner.commit.bind(inner);
     vi.spyOn(inner, "commit").mockImplementation(async (ops: never) => {
-      const isSwitch = (ops as { op: string }[]).some((op) => op.op === "set-account-key-version" && (op as { expected: number | null }).expected !== null);
+      const isSwitch = (ops as { op: string }[]).some((op) => op.op === "set-account-key-version" && (op as unknown as { expected: number | null }).expected !== null);
       if (!isSwitch) return commit(ops);
       vi.restoreAllMocks();
       await before();
