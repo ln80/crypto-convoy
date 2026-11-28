@@ -73,6 +73,20 @@
         "MUT_CHECK_CARRIED": "held_keys_carry_the_phrase_key",
         "MUT_STORED_KEY": "proven_keys_carry_the_phrase_key"
       }
+    },
+    "own-rekey.spthy": {
+      "lemmas": {
+        "phrase_key_secret": "verified",
+        "held_keys_carry_the_phrase_key": "verified",
+        "executable": "verified",
+        "own_approval_needs_the_vault_and_the_phrase": "verified",
+        "own_approval_only_the_newest_bundle": "verified",
+        "attack_065A_pending_copy": "verified"
+      },
+      "mutations": {
+        "MUT_OWN_NO_PROOF": "own_approval_needs_the_vault_and_the_phrase",
+        "MUT_OWN_ANY_BUNDLE": "own_approval_only_the_newest_bundle"
+      }
     }
   }
 }

@@ -1,0 +1,177 @@
+theory OwnRekey
+begin
+
+/*
+ * Owners' own re-keys and the freshness of approvals (protocol §6.8, §6.9, D-47, reviews 042 D,
+ * 061 A, 063 A, 065 A; plan 044). `recovery.spthy`'s abstraction of the recovery proof, with key
+ * versions, the vault's newest bundle, and the owner's own `reconcile`.
+ *
+ * Member keys are `<'mk', team, account, version, signing public key, recovery public key>`. A
+ * version is `'1'` or `<'s', v>`, the one above `v`; "newer" is the subterm relation. The keys an
+ * account holds are one linear fact, the roster's newest entry for it; the vault's newest bundle is
+ * another. `reconcile`, by any owner, approves new keys alone when they are newer than the keys held
+ * and their recovery signature verifies against the recovery key the held keys carry (§6.9). An
+ * owner's own `reconcile` approves its own re-key alone only when it is also the newest bundle its
+ * vault holds (D-47, review 061 A).
+ *
+ * Abstractions (formal/README.md):
+ * - As `recovery.spthy`: ideal recovery signatures in a store (`!Proof`); the attacker publishes any
+ *   keys under any account (A11), rewrites the stored recovery key (A7, A9 with the account key), and
+ *   learns a phrase (A8).
+ * - The server serves any subset of the published keys, so it can hide the newest (TH-13). A device
+ *   thief (A7, A9) copies any bundle the vault holds while it is the newest (`Copy_bundle`).
+ * - Versions are bounded at three (1, 2, 3), as `chain.spthy`'s DEPTH3: an unbounded chain of
+ *   re-keys makes the search follow the vault's history without end. Teams and accounts are unbounded.
+ *
+ * Mutations (scripts/check-formal.mjs):
+ * - MUT_OWN_NO_PROOF: the owner's own approval skips the recovery proof (as before review 063 A).
+ * - MUT_OWN_ANY_BUNDLE: the owner's own approval counts any bundle the vault ever held (as before
+ *   review 061 A): the restriction `NewestBundle` is dropped.
+ */
+
+builtins: signing
+
+restriction OneAccount:
+  "All a #i #j. Account(a) @ #i & Account(a) @ #j ==> #i = #j"
+
+restriction OneFirst:
+  "All a t #i #j. First(a, t) @ #i & First(a, t) @ #j ==> #i = #j"
+
+// Three versions (1, 2, 3), as `chain.spthy`'s DEPTH3: an unbounded chain of re-keys makes the
+// search follow the vault's history without end. Freshness needs three: version 3 approved, then 2 refused.
+restriction ThreeVersions:
+  "All v #i. Step(v) @ #i ==> v = '1' | v = <'s', '1'>"
+
+// §6.9: approved keys must be newer than the keys held; versions above 3 don't exist in the model.
+restriction Newer:
+  "All x y #i. Newer(x, y) @ #i ==> (x = <'s', '1'> & y = '1') | (x = <'s', <'s', '1'>> & (y = '1' | y = <'s', '1'>))"
+
+rule Account:
+  [ Fr(~rsk) ]
+  --[ Account($A), PhraseKey($A, ~rsk) ]->
+  [ !Phrase($A, ~rsk), !Stored($A, pk(~rsk)), Out(pk(~rsk)) ]
+
+rule Reveal_phrase:
+  [ !Phrase($A, rsk) ] --[ RevealPhrase($A) ]-> [ Out(rsk) ]
+
+rule Rewrite_stored_key:
+  [ !Phrase($A, rsk), In(rpk) ]
+  --[ RewriteStoredKey($A) ]->
+  [ !Stored($A, rpk) ]
+
+// §6.4, §6.3: the first keys, made without the phrase, approved by a human: held, and the vault's newest.
+rule First_keys:
+  [ !Stored($A, rpk), Fr(~k) ]
+  --[ First($A, $T), HeldAt($A, $T, '1'), Made($A, $T, <'mk', $T, $A, '1', pk(~k), rpk>), Held($A, $T, <'mk', $T, $A, '1', pk(~k), rpk>) ]->
+  [ HeldNow($A, $T, <'mk', $T, $A, '1', pk(~k), rpk>),
+    VaultNewest($A, $T, <'mk', $T, $A, '1', pk(~k), rpk>),
+    !Bundle($A, $T, <'mk', $T, $A, '1', pk(~k), rpk>),
+    Out(<'mk', $T, $A, '1', pk(~k), rpk>) ]
+
+// §6.8 with the phrase: the vault's next bundle, one version above its newest, proven by the phrase.
+rule Rekey_with_phrase:
+  [ VaultNewest(A, T, <'mk', T, A, v, s, r>), !Phrase(A, rsk), Fr(~k) ]
+  --[ Step(v), UserProved(A, T, <'mk', T, A, <'s', v>, pk(~k), pk(rsk)>),
+      Replaced(A, T, <'mk', T, A, v, s, r>, <'mk', T, A, <'s', v>, pk(~k), pk(rsk)>) ]->
+  [ VaultNewest(A, T, <'mk', T, A, <'s', v>, pk(~k), pk(rsk)>),
+    !Bundle(A, T, <'mk', T, A, <'s', v>, pk(~k), pk(rsk)>),
+    !Proof(<'mk', T, A, <'s', v>, pk(~k), pk(rsk)>, pk(rsk)),
+    Out(<'mk', T, A, <'s', v>, pk(~k), pk(rsk)>) ]
+
+// §6.8 without the phrase: the next bundle carries the stored key, with no proof.
+rule Rekey_without_phrase:
+  [ VaultNewest(A, T, <'mk', T, A, v, s, r>), !Stored(A, rpk), Fr(~k) ]
+  --[ Step(v), Made(A, T, <'mk', T, A, <'s', v>, pk(~k), rpk>),
+      Replaced(A, T, <'mk', T, A, v, s, r>, <'mk', T, A, <'s', v>, pk(~k), rpk>) ]->
+  [ VaultNewest(A, T, <'mk', T, A, <'s', v>, pk(~k), rpk>), !Bundle(A, T, <'mk', T, A, <'s', v>, pk(~k), rpk>),
+    Out(<'mk', T, A, <'s', v>, pk(~k), rpk>) ]
+
+// A7, A9: a device thief copies a bundle the vault holds, a re-key pending included (TH-13). Every
+// bundle the vault made is a persistent record (`!Bundle`), which keeps the search from looping on the
+// vault's newest one.
+rule Copy_bundle:
+  [ !Bundle(A, T, k) ] --[ Copied(A, T, k) ]-> [ ]
+
+// Review 061 A: the owner's own approval counts a bundle only while it is the vault's newest: one the
+// vault replaced never counts. The check is this restriction on the vault's own history.
+#ifdef MUT_OWN_ANY_BUNDLE
+restriction NewestBundle:
+  "All a t k #i. OwnFrom(a, t, k) @ #i ==> T"
+#else
+restriction NewestBundle:
+  "All a t k #i. OwnFrom(a, t, k) @ #i ==> not (Ex k2 #j. Replaced(a, t, k, k2) @ #j & #j < #i)"
+#endif
+
+rule Attacker_signs:
+  [ In(<nxt, x>) ]
+  --[ AttackerSigned(nxt, pk(x)) ]->
+  [ !Proof(nxt, pk(x)) ]
+
+// §6.9: any owner's `reconcile` approves keys newer than those held, proven by the held keys' recovery key.
+rule Reconcile_approves:
+  [ HeldNow(A, T, <'mk', T, A, vh, sh, rh>), !Proof(<'mk', T, A, vn, s, r>, rh) ]
+  --[ Newer(vn, vh), HeldAt(A, T, vn), AutoApproved(A, T, <'mk', T, A, vn, s, r>), Held(A, T, <'mk', T, A, vn, s, r>) ]->
+  [ HeldNow(A, T, <'mk', T, A, vn, s, r>) ]
+
+// D-47, review 061 A: an owner's own `reconcile` approves its own re-key only when it is the newest
+// bundle its vault holds (restriction `NewestBundle`), and proven as above.
+#ifdef MUT_OWN_NO_PROOF
+rule Own_reconcile_approves:
+  [ HeldNow(A, T, <'mk', T, A, vh, sh, rh>), !Bundle(A, T, <'mk', T, A, vn, s, r>) ]
+  --[ Newer(vn, vh), HeldAt(A, T, vn), OwnFrom(A, T, <'mk', T, A, vn, s, r>), OwnApproved(A, T, <'mk', T, A, vn, s, r>),
+      AutoApproved(A, T, <'mk', T, A, vn, s, r>), Held(A, T, <'mk', T, A, vn, s, r>) ]->
+  [ HeldNow(A, T, <'mk', T, A, vn, s, r>) ]
+#else
+rule Own_reconcile_approves:
+  [ HeldNow(A, T, <'mk', T, A, vh, sh, rh>), !Bundle(A, T, <'mk', T, A, vn, s, r>), !Proof(<'mk', T, A, vn, s, r>, rh) ]
+  --[ Newer(vn, vh), HeldAt(A, T, vn), OwnFrom(A, T, <'mk', T, A, vn, s, r>), OwnApproved(A, T, <'mk', T, A, vn, s, r>),
+      AutoApproved(A, T, <'mk', T, A, vn, s, r>), Held(A, T, <'mk', T, A, vn, s, r>) ]->
+  [ HeldNow(A, T, <'mk', T, A, vn, s, r>) ]
+#endif
+
+lemma phrase_key_secret [reuse]:
+  "All a rsk #i #j. PhraseKey(a, rsk) @ #i & K(rsk) @ #j ==> Ex #r. RevealPhrase(a) @ #r"
+
+lemma held_keys_carry_the_phrase_key [use_induction, reuse]:
+  "All a t v spk rpk #i. Held(a, t, <'mk', t, a, v, spk, rpk>) @ #i
+     ==> (Ex rsk #j. PhraseKey(a, rsk) @ #j & rpk = pk(rsk))
+       | (Ex #w. RewriteStoredKey(a) @ #w)
+       | (Ex #r. RevealPhrase(a) @ #r)"
+
+// An owner's own re-key with the phrase is approved by its own `reconcile`.
+lemma executable:
+  exists-trace
+  "Ex a t k #i #j. UserProved(a, t, k) @ #i & OwnApproved(a, t, k) @ #j
+     & not (Ex b #r. RevealPhrase(b) @ #r)
+     & not (Ex b #r. RewriteStoredKey(b) @ #r)"
+
+// D-47, SP-23: keys an owner's own `reconcile` approves were made by its vault with the phrase, unless
+// the phrase leaked or an account-key holder rewrote the stored recovery key.
+lemma own_approval_needs_the_vault_and_the_phrase:
+  "All a t k #i. OwnApproved(a, t, k) @ #i
+     ==> (Ex #j. UserProved(a, t, k) @ #j)
+       | (Ex #r. RevealPhrase(a) @ #r)
+       | (Ex #r. RewriteStoredKey(a) @ #r)"
+
+// Review 061 A: an owner's own approval never counts a bundle its vault had already replaced.
+lemma own_approval_only_the_newest_bundle:
+  "All a t k k2 #i #j. OwnApproved(a, t, k) @ #i & Replaced(a, t, k, k2) @ #j & #j < #i ==> F"
+
+// Review 042 D, §6.9, freshness: what an account holds only moves forward, so keys of an earlier
+// version than keys already approved are never approved again. Stated, not proven: over the linear chain
+// of held keys, Tamarin's induction (as `HeldAt(a, t, v1) @ i & HeldAt(a, t, v2) @ j & i < j ==> v1 << v2`)
+// doesn't terminate within minutes, even with versions bounded at three (plan 044, formal/README.md).
+// Each approval needs keys newer than those held (restriction `Newer`); what isn't proven is that the
+// keys held at an approval are always the latest approved.
+
+// TH-13, review 065 A, accepted: a proven re-key copied while it was the vault's newest is approved
+// by another owner's `reconcile` after the vault replaced it, when the server hides the newer keys.
+lemma attack_065A_pending_copy:
+  exists-trace
+  "Ex a t k1 k2 #c #r #i. Copied(a, t, k1) @ #c & Replaced(a, t, k1, k2) @ #r & AutoApproved(a, t, k1) @ #i
+     & #r < #i
+     & (Ex #u. UserProved(a, t, k1) @ #u)
+     & not (Ex b #x. RevealPhrase(b) @ #x)
+     & not (Ex b #x. RewriteStoredKey(b) @ #x)"
+
+end
