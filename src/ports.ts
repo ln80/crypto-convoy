@@ -24,7 +24,8 @@ export type RecordQuery =
   | { type: "account-key-wrap"; accountId: string; accountKeyVersion: number }
   | { type: "member-keys-wrap"; accountId: string; accountKeyVersion: number }
   | { type: "member-keys"; teamId: string; accountId?: string }
-  | { type: "team-key-version"; teamId: string; fromVersion: number };
+  /** Versions `fromVersion` to `toVersion`, both inclusive; a store may return more, never fewer (§12, review 079 A). */
+  | { type: "team-key-version"; teamId: string; fromVersion: number; toVersion?: number };
 
 
 /** A record as JSON: the library writes and parses it, the store keeps it as is. */

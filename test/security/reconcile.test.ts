@@ -153,17 +153,19 @@ describe("SP-22: keys published during reconcile never stop its removals (D-64, 
     const { members, aliceTeam } = await team("bob", "carol");
     const bob = members.bob!;
     await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
-    // When the owner re-reads bob's keys to approve them, bob has just published newer ones.
+    // When the rotation reads the team's keys to approve bob's, bob has just published newer ones.
     const store = members.alice!.store;
     const inner = store.inner;
     let armed = true;
+    let teamListings = 0;
     store.inner = {
       ...inner,
       get: (key) => inner.get(key),
       getAccountKeyVersion: (id) => inner.getAccountKeyVersion(id),
       commit: (ops) => inner.commit(ops),
       list: async (query) => {
-        if (armed && query.type === "member-keys" && "accountId" in query && query.accountId === "bob") {
+        // The rotation's own listing of the team's keys, after the overview's (review 079 B).
+        if (armed && query.type === "member-keys" && !("accountId" in query && query.accountId) && ++teamListings === 2) {
           armed = false;
           await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
         }
@@ -186,13 +188,15 @@ describe("SP-22: keys published during reconcile never stop its removals (D-64, 
     const store = members.alice!.store;
     const inner = store.inner;
     let armed = true;
+    let teamListings = 0;
     store.inner = {
       ...inner,
       get: (key) => inner.get(key),
       getAccountKeyVersion: (id) => inner.getAccountKeyVersion(id),
       commit: (ops) => inner.commit(ops),
       list: async (query) => {
-        if (armed && query.type === "member-keys" && "accountId" in query && query.accountId === "bob") {
+        // The rotation's own listing of the team's keys, after the overview's (review 079 B).
+        if (armed && query.type === "member-keys" && !("accountId" in query && query.accountId) && ++teamListings === 2) {
           armed = false;
           await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
         }

@@ -134,7 +134,11 @@ export class MemoryRecordStore {
       const k = fieldsOf(entry.key);
       for (const [field, value] of Object.entries(q)) {
         if (field === "type" || value === undefined) continue;
-        if (field === "fromVersion" ? (k["version"] as number) < (value as number) : k[field] !== value) return false;
+        if (field === "fromVersion") {
+          if ((k["version"] as number) < (value as number)) return false;
+        } else if (field === "toVersion") {
+          if ((k["version"] as number) > (value as number)) return false;
+        } else if (k[field] !== value) return false;
       }
       return true;
     });

@@ -41,16 +41,22 @@ export async function verifiedChain(ports: ChainPorts, teamId: string, anchors: 
   return verifyChain({ records, anchors, memberKeys });
 }
 
-async function fetchVersions(ports: ChainPorts, teamId: string, fromVersion: number) {
-  const jsons = await callPort(() => ports.store.list({ type: "team-key-version", teamId, fromVersion }));
-  return jsons.map((json) => parseTeamKeyVersion(json, { teamId }));
+async function fetchVersions(ports: ChainPorts, teamId: string, fromVersion: number, toVersion?: number) {
+  const query = { type: "team-key-version" as const, teamId, fromVersion, ...(toVersion !== undefined ? { toVersion } : {}) };
+  const jsons = await callPort(() => ports.store.list(query));
+  // Only the range asked: a store may return more (review 079 A). What is kept is parsed and checked as before.
+  const inRange = (json: unknown) => {
+    const version = (json as { version?: unknown } | null)?.version;
+    return typeof version !== "number" || (version >= fromVersion && (toVersion === undefined || version <= toVersion));
+  };
+  return jsons.filter(inRange).map((json) => parseTeamKeyVersion(json, { teamId }));
 }
 
 /** The chain reaching down to `version`, fetching older records when needed (§6.2). Throws `TRUST_FAILURE`. */
 export async function chainFrom(ports: ChainPorts, teamId: string, chain: VerifiedChain, version: number): Promise<VerifiedChain> {
   const first = chain.records[0]!.version;
   if (version >= first) return chain;
-  const older = (await fetchVersions(ports, teamId, Math.max(version, 1))).filter((r) => r.version < first);
+  const older = await fetchVersions(ports, teamId, Math.max(version, 1), first - 1);
   if (older[0]?.version !== Math.max(version, 1)) throw trustFailure("rollback");
   return extendChain(chain, older);
 }

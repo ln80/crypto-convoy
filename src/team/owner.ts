@@ -223,12 +223,6 @@ export class TeamOwner {
     return byAccount;
   }
 
-  async #publishedKeys(accountId: string): Promise<MemberKeys[]> {
-    const { ports, teamId } = this.#core;
-    const jsons = await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId }));
-    return this.#ascending(parseListedMemberKeys(jsons, { teamId, accountId }));
-  }
-
   /** Sorts by version; two records for one version are the server's equivocation (D-55). Throws `TRUST_FAILURE`. */
   #ascending(list: MemberKeys[]): MemberKeys[] {
     list.sort((a, b) => a.memberKeysVersion - b.memberKeysVersion);
@@ -241,14 +235,14 @@ export class TeamOwner {
    * keys published after the review, or replaced ones, are never approved (§6.5, §6.8, D-55).
    * Throws `NOT_GRANTED`, `STALE_VERSION`, `TRUST_FAILURE` (another record for the reviewed version).
    */
-  async #reviewedKeys(handle: KeysHandle): Promise<MemberKeys> {
-    const newest = (await this.#publishedKeys(handle.accountId)).at(-1);
+  async #reviewedKeys(handle: KeysHandle, published: ReadonlyMap<string, MemberKeys[]>, held: () => Promise<Map<string, number>>): Promise<MemberKeys> {
+    const newest = published.get(handle.accountId)?.at(-1);
     if (!newest) throw new ConvoyError("NOT_GRANTED");
     if (newest.memberKeysVersion !== handle.memberKeysVersion) throw new ConvoyError("STALE_VERSION");
     if (toBase64url(keysHash(newest.suite, newest)) !== handle.keysHash) throw this.#core.markUnverified(trustFailure("key_mismatch"));
     // Never below keys the account held in any loaded version: the server hid the newer record, and
     // these keys are retired (reviews 057 A, 061 B).
-    if (((await this.#heldVersions()).get(handle.accountId) ?? 0) > newest.memberKeysVersion) throw this.#core.markUnverified(trustFailure("key_mismatch"));
+    if (((await held()).get(handle.accountId) ?? 0) > newest.memberKeysVersion) throw this.#core.markUnverified(trustFailure("key_mismatch"));
     return newest;
   }
 
@@ -312,13 +306,19 @@ export class TeamOwner {
   /** One set of keys per account: approved newest keys, or the keys it holds (§6.6 step 2). */
   async #recipients(holders: readonly Holder[], options: RotationOptions, dropStale: boolean): Promise<{ recipients: Recipient[]; dropped: string[] }> {
     const { suite } = this.#core.ports;
+    // One listing of the team's keys, read here, after the rotation's catch-up, never an overview's: the
+    // freshness check below needs what is published now (D-55, D-64, review 079 B). The rosters down to
+    // version 1 are read once per rotation, and only if something is approved.
+    const published = await this.#allKeys();
+    let heldVersions: Promise<Map<string, number>> | undefined;
+    const held = () => (heldVersions ??= this.#heldVersions());
     // Approved keys: a holder's replacement, or a new member (§6.5). For reconcile, keys no longer the
     // account's newest drop that approval, and the account keeps the keys it holds (D-64).
     const approved: MemberKeys[] = [];
     const dropped: string[] = [];
     for (const handle of options.approve ?? []) {
       try {
-        const keys = await this.#reviewedKeys(handle);
+        const keys = await this.#reviewedKeys(handle, published, held);
         // The caller's own keys are approved only when this session holds them (D-47), in every
         // rotation, not only in reconcile: keys someone published under the caller's account would
         // take its owner key and its access (review 052 A).
@@ -338,7 +338,7 @@ export class TeamOwner {
     for (const [accountId, holder] of newest) {
       if (approved.some((k) => k.accountId === accountId)) continue;
       // The keys held, resolved from their published record and checked against the pinned hash.
-      const keys = (await this.#publishedKeys(accountId)).find((k) => k.memberKeysVersion === holder.memberKeysVersion);
+      const keys = published.get(accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
       if (!keys || !suite.equal(keysHash(suite, keys), holder.keysHash)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
       recipients.push(recipientFromKeys(suite, keys));
     }

@@ -4,7 +4,7 @@
  * SP-18: Invalid input fails before crypto (a record in a list that fails its checks is left out).
  * Threats: TH-02, TH-25, TH-37.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isConvoyError } from "../../src/errors.js";
 import { bundleOf, forgeMemberKeys, forgeVersion, strangerKeys } from "../support/forge.js";
 import { accessOf } from "../support/forge.js";
@@ -125,7 +125,17 @@ describe("SP-12: an owner never approves keys of its own account that its sessio
 });
 
 describe("SP-12: an approval holds for exactly the keys reviewed, by keys hash (D-55, review 013 A)", () => {
-  const perAccount = (accountId: string) => ({ type: "member-keys", accountId });
+  /** From the `nth` listing of the team's keys on (the rotation reads them once, review 079 B), serves `forged` for that account's version 2. */
+  const swapFromListing = (store: { list: (q: never) => Promise<unknown[]> }, nth: number, accountId: string, forged: unknown) => {
+    const list = store.list.bind(store);
+    let count = 0;
+    vi.spyOn(store, "list").mockImplementation(async (query: never) => {
+      const q = query as { type: string; accountId?: string };
+      const result = await list(query);
+      if (q.type !== "member-keys" || q.accountId || ++count < nth) return result;
+      return result.map((r) => ((r as { accountId: string; memberKeysVersion: number }).accountId === accountId && (r as { memberKeysVersion: number }).memberKeysVersion === 2 ? structuredClone(forged) : r));
+    });
+  };
   const noVersion3 = async (store: { get: (k: never) => Promise<unknown> }) =>
     expect(await store.get({ type: "team-key-version", teamId: "team-1", version: 3 } as never)).toBeNull();
 
@@ -133,8 +143,8 @@ describe("SP-12: an approval holds for exactly the keys reviewed, by keys hash (
     const { members, aliceTeam } = await team("bob");
     const bob = members.bob!;
     await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
-    // A2 answers the rotation's per-account fetch with its own keys for bob's reviewed version.
-    members.alice!.store.replaceInList(perAccount("bob"), { memberKeysVersion: 2 }, forgeMemberKeys("bob", 2, strangerKeys()));
+    // A2 answers the rotation's listing with its own keys for bob's reviewed version.
+    swapFromListing(members.alice!.store as never, 2, "bob", forgeMemberKeys("bob", 2, strangerKeys()));
     await expect(aliceTeam.owner().reconcile(["alice", "bob"])).rejects.toEqual(trust("key_mismatch"));
     expect(aliceTeam.state).toBe("unverified");
     await noVersion3(bob.store);
@@ -145,7 +155,7 @@ describe("SP-12: an approval holds for exactly the keys reviewed, by keys hash (
     const alice = members.alice!;
     await alice.vault.rekey("team-1", { phrase: alice.recoveryPhrase });
     const session = await alice.vault.openTeam("team-1");
-    alice.store.replaceInList(perAccount("alice"), { memberKeysVersion: 2 }, forgeMemberKeys("alice", 2, strangerKeys()));
+    swapFromListing(alice.store as never, 2, "alice", forgeMemberKeys("alice", 2, strangerKeys()));
     await expect(session.owner().reconcile(["alice", "bob"])).rejects.toEqual(trust("key_mismatch"));
     await noVersion3(members.bob!.store);
   });
@@ -154,10 +164,11 @@ describe("SP-12: an approval holds for exactly the keys reviewed, by keys hash (
     const { members, aliceTeam } = await team("bob");
     await members.bob!.vault.rekey("team-1");
     const handle = (await requestOf(aliceTeam.owner(), "bob")).keys!;
-    members.alice!.store.replaceInList(perAccount("bob"), { memberKeysVersion: 2 }, forgeMemberKeys("bob", 2, strangerKeys()));
+    swapFromListing(members.alice!.store as never, 1, "bob", forgeMemberKeys("bob", 2, strangerKeys()));
     await expect(aliceTeam.owner().approve([handle])).rejects.toEqual(trust("key_mismatch"));
     await noVersion3(members.bob!.store);
     // A hand-built handle with a wrong hash is refused the same way.
+    vi.restoreAllMocks();
     members.alice!.store.reset();
     const fresh = await members.alice!.vault.openTeam("team-1");
     await expect(fresh.owner().approve([{ ...handle, keysHash: "A".repeat(43) }])).rejects.toEqual(trust("key_mismatch"));
