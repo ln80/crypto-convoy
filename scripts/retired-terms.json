@@ -389,6 +389,18 @@
       "decision": "review 067 A",
       "use": "`secureAccount` re-wraps every wrap that opens; a proven re-key copied while pending is approved while the server hides the newer one (TH-13, accepted)",
       "allow": {}
+    },
+    {
+      "pattern": "open it before sealing again under another id",
+      "decision": "review 076 A",
+      "use": "a seal that reached the store binds the draft to its id (§7.1 step 4)",
+      "allow": {}
+    },
+    {
+      "pattern": "unlock again and retry each team",
+      "decision": "review 076 C",
+      "use": "if secureAccount throws, lock, unlock again and run it again",
+      "allow": {}
     }
   ]
 }
