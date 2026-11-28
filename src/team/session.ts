@@ -12,7 +12,7 @@ import { encodeLinkKey } from "../encoding/link.js";
 import { itemToJson, openItemKey, parseItem, sealItem, type Item } from "../records/item.js";
 import { advanceAnchor } from "./anchors.js";
 import { chainFrom, loadChain } from "./load.js";
-import { isOwner, type MemberChange, type OwnerChange, type VerifiedChain } from "./chain.js";
+import { extendChain, isOwner, type MemberChange, type OwnerChange, type VerifiedChain } from "./chain.js";
 import { commitTeam, type MemberBundle, type TeamPorts } from "./context.js";
 import { holdersOf, openOwnAccess, type Holder, type OwnAccess } from "./access.js";
 import { TeamOwner } from "./owner.js";
@@ -56,6 +56,11 @@ export interface SessionInternals {
   catchUp(options?: { rotation?: boolean }): Promise<void>;
   /** Before a rotation sends version `version`: no write goes below it while the session is open (§6.6 step 6). */
   setWriteFloor(version: number): void;
+  /**
+   * The vault, after its open recorded `anchor` (a tip this session verified) as its anchor and floor:
+   * later reloads start there, not at the floor the session was opened with (§5.8, review 079 D).
+   */
+  raiseRoots(anchor: Anchor): void;
 }
 
 const INTERNALS = new WeakMap<TeamSession, SessionInternals>();
@@ -68,9 +73,9 @@ export class TeamSession {
   readonly teamId: string;
   readonly accountId: string;
   readonly #ports: TeamPorts;
-  readonly #bundles: readonly MemberBundle[];
+  #bundles: readonly MemberBundle[];
   /** Roots the opener adds: in the vault's context, the vault's own anchor (D-54). */
-  readonly #extraRoots: readonly Anchor[];
+  #extraRoots: readonly Anchor[];
   #state: AccessState = "not-joined";
   /**
    * The version a rotation this session sent would make current, whatever the store answered: writes
@@ -107,6 +112,13 @@ export class TeamSession {
       catchUp: (options) => this.#catchUp(options),
       markUnverified: (error) => this.#markUnverified(error),
       reload: () => this.#load(),
+      raiseRoots: (anchor) => {
+        const chain = this.#chain;
+        // Only a version this session verified, so every earlier root is pinned below it.
+        if (!chain || !chain.hashes.get(anchor.version) || !this.#ports.suite.equal(chain.hashes.get(anchor.version)!, anchor.hash)) return;
+        this.#bundles = this.#bundles.map((b, i) => (i === 0 ? { ...b, floor: anchor } : b));
+        this.#extraRoots = [anchor];
+      },
       setWriteFloor: (version) => {
         if (version > this.#writeFloor) this.#writeFloor = version;
       },
@@ -397,7 +409,7 @@ export class TeamSession {
   }
 
   async #verify(): Promise<void> {
-    const chain = await loadChain(this.#ports, this.accountId, this.teamId, this.#bundles, this.#extraRoots);
+    const chain = this.#keepOlder(await loadChain(this.#ports, this.accountId, this.teamId, this.#bundles, this.#extraRoots));
     const own = await openOwnAccess(this.#ports, this.accountId, chain, (v) => chainFrom(this.#ports, this.teamId, chain, v), this.#bundles);
 
     this.#chain = own?.chain ?? chain;
@@ -411,6 +423,20 @@ export class TeamSession {
     if (own) this.#keys.set(own.teamKeyVersion, own.teamKey);
     this.#state = own && own.teamKeyVersion === this.currentVersion ? "ready" : "pending";
     await advanceAnchor(this.#ports, this.accountId, this.teamId, chain);
+  }
+
+  /**
+   * The older records this session already verified, below the reloaded chain: kept when the reloaded
+   * chain starts on a record the session holds, with the same hash, so they are pinned by that link and
+   * never a root (§6.2, review 079). A repair that replaced the roots keeps nothing.
+   */
+  #keepOlder(chain: VerifiedChain): VerifiedChain {
+    const held = this.#chain;
+    const first = chain.records[0];
+    if (!held || !first || held.records[0]!.version >= first.version) return chain;
+    const hash = held.hashes.get(first.version);
+    if (!hash || !this.#ports.suite.equal(hash, chain.hashes.get(first.version)!)) return chain;
+    return extendChain(chain, held.records.filter((r) => r.version < first.version));
   }
 
   #markUnverified(error: ConvoyError): ConvoyError {

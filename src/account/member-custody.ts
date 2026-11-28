@@ -231,6 +231,8 @@ export async function openSession(ports: AccountPorts, account: OpenAccount, tea
     const tip = internals.current();
     await recordVaultAnchor(ports, account.accountId, teamId, { version: tip.version, hash: internals.currentHash() });
     await maintainBundles(ports, account, teamId, bundles, tip, internals.currentHash());
+    // The floor just written, or the tip verified if that write was refused, as a transfer carries (review 055 A).
+    internals.raiseRoots({ version: tip.version, hash: internals.currentHash() });
   }
   return session;
 }
