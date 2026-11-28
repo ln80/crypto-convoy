@@ -1,6 +1,6 @@
 # Plan 040: refuse zeroed keys where they would be used, and sweep every await
 
-Status: draft (2026-11-27), revised after [review 071](../reviews/071-design-zero-key-guard.md) (`design`); awaiting approval of the revision.
+Status: executed (2026-11-28). Revised after [review 071](../reviews/071-design-zero-key-guard.md) (`design`); the user approved the revision.
 
 ## Context
 
@@ -99,4 +99,38 @@ One commit each.
 
 ## Execution notes
 
-(none yet)
+- **Step 1** (`818cdf8`):
+  - `wipedKey()` in `src/errors.ts`, `assertLive` in `src/blocks/live.ts`, `Suite.isZero`;
+  - the three suite checks, the libsodium map's `is_zero` row;
+  - `test/support/forge.ts`'s `unguardedSuite` for tests that forge under zeros (069 B's stream).
+- **Deviations in step 1:**
+  - **Caller assertions sit inside the catch**, not before the try. A wiped key is checked only when a decryption failed, so a success costs nothing, and a wipe at any point before the failure is caught.
+  - **`confirmRecoveryPhrase`'s stored-key read** (`recovery.ts`) got one too: a fifth caller, the same shape.
+  - **`accountTeams` and `teamBundles`** go through `openedWraps`, so they needed none of their own.
+  - **Item key writer:** no assertion in `sealItem`. The item key is the manifest's encryption key first, so `aeadEncrypt`'s check covers it.
+  - **Inbox secret key:** no assertion either. It is drawn inside the call and can't be wiped.
+  - **`setup()` honours the lock count too**, and wipes its key when locked meanwhile; the account exists, and the PIN unlocks it.
+- **Step 2** (`a4cc188`): `test/security/key-lifetime.test.ts`, 15 tests.
+  - **The spy records two lists:** keys tried (any zero key passed) and keys used (a primitive returned with one). `used` must be empty in every run, and `tried` in every run that resolved.
+  - **The wiped-key error counts as a failure of the harness**, not an expected one: it means a call lost its key.
+- **Deviations in step 2:**
+  - **Fixed-depth sweeps kept.** The sweeps of `server-view.test.ts` (067 B, 069 A) stay: they check record contents, which the generic matrix doesn't. So the harness adds test code and deletes none.
+  - **`remove` left out.** It is a rotation, covered by `owner().rotate`.
+  - **Runtime: about 90 s**, not a minute: Argon2 in `changePin`, `confirmRecoveryPhrase`, the unlocks and `revokeDevice`'s second device. Every depth is still swept (no stepping was needed: every operation settles in under 80 microtasks).
+- **Mutations, each restored, each caught:**
+  1. 069 A's hold reverted, guard in place: the harness fails (`rotate`, `changePin` and `createTeam` throw the wiped-key error);
+  2. the hold reverted and `aeadEncrypt`'s check removed: `createTeam / lock() at depth 6: a primitive ran on a wiped key`;
+  3. `openedWraps`' assertion removed: the unit rotation test fails;
+  4. 3 with the hold reverted: the harness's `rotate` sweep fails;
+  5. the unlock lock-count check removed: the harness's unlock sweeps fail;
+  6. `sign`'s seed-half check removed: its unit test fails.
+
+  A first mutation script left two runs unrestored (zsh doesn't split a quoted file list); every file was restored and those two runs were repeated alone.
+- **Step 3:**
+  - `using.md`;
+  - §12's `vault.lock()` line: one clause, the API text that already described `lock()`, not a protocol rule;
+  - the `crypto-rules` guide, the `add-algorithm-suite` skill, SP-01's verification.
+- **Checks:**
+  - `check:spec`, typecheck, `test:fuzz` (29), `test:browser` (12), `build` and `test:package` pass;
+  - `npm test` passes 887 of 888: `test/unit/plain-data.test.ts` timed out under load (5 s), as at the baseline before this plan; it passes alone in 1.8 s.
+- **Change review:** 072, next.

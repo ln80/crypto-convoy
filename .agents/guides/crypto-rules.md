@@ -24,6 +24,7 @@ Rules for any code in `src/`. They come from the hardening of an earlier impleme
 - Randomness comes only from libsodium's `randombytes_buf`.
 - Compare secrets and MACs with constant-time functions (`sodium.memcmp`), never `===`.
 - Keep keys as `Uint8Array` inside opaque objects, not base64 strings; zero them when done where possible (best effort: JavaScript can't guarantee erasure).
+- A zeroed key never reaches a record or a "not mine" decision (plan 040): the suite's encryption and signing refuse an all-zero key, a reader that takes a failed decryption as absent first calls `assertLive` on the key it holds, and a writer sealing a secret as plaintext calls it on that secret. All throw a plain `Error` (`wipedKey`), never a `ConvoyError`, so no catch reads it as an input's failure. A call that awaits keeps its own copy or hold of every key it uses (reviews 067 B, 069 A); `test/security/key-lifetime.test.ts` checks it at every await.
 
 ## Decryption contract
 

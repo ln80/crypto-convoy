@@ -13,7 +13,7 @@ A suite bundles every primitive of a protocol version; records name it in `suite
 
 1. **Decision first:** add a `D-` entry (problem, chosen primitives, rejected alternatives, rollout) and update the protocol: §2 (a new suite table), and any size that changes (keys, signatures, link values).
 2. **Pick a new id** (for example `cc2`). Ids are never reused or renamed.
-3. **Implement** the `Suite` interface in `src/suites/<id>.ts` (guide: [architecture](../../guides/architecture.md)). Keep the same validation duties: strict signature checks, low-order or invalid-key checks, exact sizes.
+3. **Implement** the `Suite` interface in `src/suites/<id>.ts` (guide: [architecture](../../guides/architecture.md)). Keep the same validation duties: strict signature checks, low-order or invalid-key checks, exact sizes, and refusing an all-zero key in encryption and signing with a plain `Error` (plan 040), with `isZero` in constant time.
 4. **Register for reading only:** add it to `SUITES`. Do **not** change `CURRENT_SUITE` yet.
 5. **Vectors:** new frozen cases for every primitive of the suite, computed independently.
 6. **Cohabitation tests** (`compatibility`): records of the old suite and the new one in the same team; seals use the recipient key's suite; an unknown suite id is refused before any crypto.

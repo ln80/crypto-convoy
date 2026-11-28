@@ -66,6 +66,7 @@ Limit: a link value isn't a record. A share link or inbox link that the integrat
 Assumptions: AS-01, AS-02.
 
 Verification:
+- `test/security/key-lifetime.test.ts`: every public operation, interrupted at every await by `lock()`, a second unlock, `close()` or `discard()`, never runs a primitive on a wiped key, never resolves after trying one, and leaves a locked vault locked and a closed session closed (plan 040).
 - `test/security/server-view.test.ts`: run every operation against a recording store, then check that no recorded byte sequence equals any key or plaintext used. `close()`, `lock()` or a second unlock at any point of a write never stores a record under a wiped key (reviews 067 B, 069 A); a part stream started before `close()` refuses a stream the server built under zeros (review 069 B); a closed session stays closed (review 069 C).
 
 Related threats: TH-01, TH-29.
