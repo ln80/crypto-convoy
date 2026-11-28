@@ -50,7 +50,8 @@ export async function rotateAccount(
   if (input.newPin !== undefined) ops.push(createWrap(await pinWrap(ports, next, input.newPin)));
   ops.push(createWrap(recoveryWrap(ports, next, input.newPhrase ?? input.phrase)));
   const device = await callPort(() => deviceKeys.getDevice(accountId));
-  if (device) ops.push(createWrap(deviceWrap(ports, next, device)));
+  // An all-zero local key is no device (review 072 A): the next PIN or phrase unlock registers one.
+  if (device && !suite.isZero(device.deviceKey)) ops.push(createWrap(deviceWrap(ports, next, device)));
   ops.push({ op: "set-account-key-version", accountId, expected: current.version, accountKeyVersion: next.version });
 
   await commit(ports, ops);

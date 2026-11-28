@@ -24,5 +24,5 @@ describe("vault results are structured-cloneable", () => {
       await alice.vault.rotate({ phrase: next.recoveryPhrase, newPin: "4321" }),
     );
     for (const value of results) expect(structuredClone(value)).toEqual(value);
-  });
+  }, 30_000); // Argon2 and several unlocks: slow when the security project runs alongside (plan 040)
 });

@@ -63,15 +63,48 @@ describe("a wiped key is never read as absent (review 071 A)", () => {
     expect(await a.store.list({ type: "member-keys-wrap", accountId: "alice", accountKeyVersion: 2 })).toHaveLength(0);
     expect(await a.store.list({ type: "member-keys-wrap", accountId: "alice", accountKeyVersion: 1 })).toHaveLength(1);
   });
+});
 
-  it("unlock() with a wiped device key throws instead of reading the device as unregistered", async () => {
+describe("a zeroed local device key is no registration, as any unreadable one (D-58, review 072 A)", () => {
+  it("unlock() reports it unregistered; the PIN registers the device again", async () => {
     const w = world();
     const a = await w.account("alice");
     a.vault.lock();
     const device = (await a.localKeys.getDevice("alice"))!;
-    vi.spyOn(a.localKeys, "getDevice").mockResolvedValue({ deviceId: device.deviceId, deviceKey: zeros() });
-    await expect(a.vault.unlock()).rejects.toThrow(WIPED);
-    vi.restoreAllMocks();
+    await a.localKeys.setDevice("alice", { deviceId: device.deviceId, deviceKey: zeros() });
+    await expect(a.vault.unlock()).rejects.toEqual(expect.objectContaining({ code: "DEVICE_NOT_REGISTERED" }));
+    await a.vault.unlockWithPin(a.pin);
+    expect(cc1.isZero((await a.localKeys.getDevice("alice"))!.deviceKey)).toBe(false);
+    a.vault.lock();
+    await a.vault.unlock();
+    expect(a.vault.isUnlocked).toBe(true);
+  });
+
+  it("recover() registers the device again", async () => {
+    const w = world();
+    const a = await w.account("alice");
+    a.vault.lock();
+    const device = (await a.localKeys.getDevice("alice"))!;
+    await a.localKeys.setDevice("alice", { deviceId: device.deviceId, deviceKey: zeros() });
+    await a.vault.recover(a.recoveryPhrase, a.pin);
+    a.vault.lock();
+    await a.vault.unlock();
+    expect(a.vault.isUnlocked).toBe(true);
+  });
+
+  it("a rotation skips it: no wrap under the zero key, and the PIN registers the device afterwards", async () => {
+    const w = world();
+    const a = await w.account("alice");
+    await a.vault.createTeam("team-1");
+    const device = (await a.localKeys.getDevice("alice"))!;
+    await a.localKeys.setDevice("alice", { deviceId: device.deviceId, deviceKey: zeros() });
+    await a.vault.rotate({ phrase: a.recoveryPhrase, newPin: a.pin });
+    const wraps = await a.store.list({ type: "account-key-wrap", accountId: "alice", accountKeyVersion: 2 });
+    expect(wraps.filter((json) => (json as { method?: string }).method === "device")).toHaveLength(0);
+    a.vault.lock();
+    await expect(a.vault.unlock()).rejects.toEqual(expect.objectContaining({ code: "DEVICE_NOT_REGISTERED" }));
+    await a.vault.unlockWithPin(a.pin);
+    a.vault.lock();
     await a.vault.unlock();
     expect(a.vault.isUnlocked).toBe(true);
   });

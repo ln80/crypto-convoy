@@ -919,7 +919,7 @@ vault.joinTeam(teamId, { invite?, anchor? }) // the invite from the link (D-68),
 vault.rekey(teamId, { phrase?, oldPhrase?, anchor? }) // new member keys; `phrase`: the current one, proven (§6.8); `oldPhrase`: signs instead (D-49, D-56);
                                           //   `anchor`: from an owner, the root for the new floor (D-54), also with no bundle (D-59)
 vault.leaveTeam(teamId)                   // throws LAST_OWNER for a listed owner: step down first (D-65); NOT_GRANTED with no wrap that opens, nothing deleted (review 069 C)
-vault.lock()                              // a call still running keeps the key it took and finishes; a rotation it finishes, or an unlock still running, leaves the vault locked (review 069 A, 071 E)
+vault.lock()                              // a call still running keeps the key it took and finishes; a rotation it finishes, or an unlock or setup() still running, leaves the vault locked (review 069 A, 071 E)
 vault.openTeam(teamId)                    → TeamSession   // same context
 vault.exportTeamKeys(teamId, request)     → transfer      // another context (§3.8)
 
