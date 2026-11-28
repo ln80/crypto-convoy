@@ -34,7 +34,10 @@ export function openedItem(ports: ContentPorts, record: Item, itemKey: Uint8Arra
   return new OpenedItem(
     manifest,
     ports.settings.maxBufferedSize,
-    (entry, ciphertext) => openPart(record, itemKey, entry, ciphertext),
+    (entry) => {
+      const key = itemKey.slice();
+      return { open: (ciphertext) => openPart(record, key, entry, ciphertext), release: () => ports.suite.wipe(key) };
+    },
     (entry, source) => withKeyCopy((k) => ports.suite.wipe(k), itemKey, (key) => openPartStream(record, key, entry, source)),
     () => ports.suite.wipe(itemKey),
   );

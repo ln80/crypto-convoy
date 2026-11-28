@@ -4,7 +4,11 @@ import { concat } from "../internal/bytes.js";
 import type { ManifestEntry } from "../records/manifest.js";
 import type { PartInfo, PartSource } from "./context.js";
 
-type OpenPart = (entry: ManifestEntry, ciphertext: Uint8Array) => Uint8Array;
+/**
+ * Takes its own copy of the key, synchronously, for one buffered part: `close()` during the fetch
+ * then never leaves it decrypting under the wiped key (review 073 A). `release` wipes the copy.
+ */
+type OpenPart = (entry: ManifestEntry) => { open(ciphertext: Uint8Array): Uint8Array; release(): void };
 type OpenPartStream = (entry: ManifestEntry, source: AsyncIterable<Uint8Array>) => AsyncGenerator<Uint8Array, void, undefined>;
 
 /** Holds the content key; `close()` forgets it. */
@@ -41,16 +45,22 @@ class Opened {
   async part(index: number, source: PartSource): Promise<Uint8Array> {
     const entry = this.#entry(index);
     if (entry.ciphertextSize > this.#maxBufferedSize) throw malformed();
-    const resolved = typeof source === "function" ? await source() : source;
-    if (resolved instanceof Uint8Array) return this.#open(entry, resolved);
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for await (const chunk of resolved) {
-      size += chunk.length;
-      if (size > entry.ciphertextSize) throw decryptionFailed();
-      chunks.push(chunk);
+    // Before the first await: a read started before `close()` completes, as a stream does.
+    const opener = this.#open(entry);
+    try {
+      const resolved = typeof source === "function" ? await source() : source;
+      if (resolved instanceof Uint8Array) return opener.open(resolved);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of resolved) {
+        size += chunk.length;
+        if (size > entry.ciphertextSize) throw decryptionFailed();
+        chunks.push(chunk);
+      }
+      return opener.open(concat(...chunks));
+    } finally {
+      opener.release();
     }
-    return this.#open(entry, concat(...chunks));
   }
 
   /**

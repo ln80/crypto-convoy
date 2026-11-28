@@ -15,6 +15,9 @@ import { createTeamKeyReceiver } from "../../src/team/receiver.js";
 import { ContentStore } from "../support/content-store.js";
 import { world } from "../support/fixtures.js";
 import { outsider } from "../support/link-client.js";
+import { encryptItemPart, sealItem } from "../../src/records/item.js";
+import { openedItem } from "../../src/content/items.js";
+import { unguardedSuite } from "../support/forge.js";
 
 // ---- The spy: which primitives saw an all-zero key, and which ran with one. ----
 
@@ -31,7 +34,7 @@ const KEYED: Record<string, KeyOf> = {
   encryptionPublicKey: (a) => a[0] as Uint8Array,
   keyedHash: (a) => a[0] as Uint8Array,
 };
-/** A zero key passed to a primitive: never allowed in an operation that resolved. */
+/** A zero key passed to a primitive: never allowed in any run. */
 const tried: string[] = [];
 /** A primitive that returned with a zero key: never allowed at all. */
 const used: string[] = [];
@@ -89,8 +92,9 @@ async function race(label: string, op: () => Promise<unknown>, depth: number, in
   await other.catch(() => undefined);
   const at = `${label} at depth ${depth}`;
   expect(used, `${at}: a primitive ran on a wiped key`).toEqual([]);
-  if (result.ok) expect(tried, `${at}: resolved after a wiped key was tried`).toEqual([]);
-  else {
+  // Rejected runs too: a call that tried a wiped key lost it, whatever it returned (review 073 A).
+  expect(tried, `${at}: a wiped key was tried`).toEqual([]);
+  if (!result.ok) {
     const error = result.error as Error;
     expect(isConvoyError(error) || EXPECTED_FAILURE.test(error.message), `${at}: unexpected failure ${error.message}`).toBe(true);
   }
@@ -363,3 +367,34 @@ describe("SP-01: no primitive runs on a key wiped during the call (plan 040)", (
 async function* chunks2(...parts: Uint8Array[]) {
   for (const part of parts) yield part;
 }
+
+describe("SP-01: a buffered part read started before close() keeps its key (review 073 A)", () => {
+  const input = { teamId: "team-1", itemId: "item-1", teamKeyVersion: 1, createdBy: "alice", createdAt: 1 };
+  const ports = { suite: cc1, settings: { maxBufferedSize: 1 << 20 } } as unknown as Parameters<typeof openedItem>[0];
+  const entryOf = (ciphertext: { ciphertext: Uint8Array; hash: Uint8Array }) => ({ index: 0, ciphertextSize: ciphertext.ciphertext.length, ciphertextHash: ciphertext.hash, meta: new Uint8Array(0) });
+
+  it("a part planted under the zero key never opens, close() during the fetch or not", async () => {
+    const itemKey = cc1.randomBytes(32);
+    const planted = encryptItemPart(unguardedSuite, new Uint8Array(32), 0, text("planted"));
+    const record = sealItem(cc1, input, cc1.randomBytes(32), itemKey, [entryOf(planted)]);
+    const opened = openedItem(ports, record, itemKey.slice());
+    await expect(
+      opened.part(0, async () => {
+        opened.close();
+        return planted.ciphertext;
+      }),
+    ).rejects.toEqual(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+  });
+
+  it("a real part whose read began before close() completes", async () => {
+    const itemKey = cc1.randomBytes(32);
+    const real = encryptItemPart(cc1, itemKey, 0, text("history"));
+    const record = sealItem(cc1, input, cc1.randomBytes(32), itemKey, [entryOf(real)]);
+    const opened = openedItem(ports, record, itemKey.slice());
+    const plaintext = await opened.part(0, async () => {
+      opened.close();
+      return real.ciphertext;
+    });
+    expect(new TextDecoder().decode(plaintext)).toBe("history");
+  });
+});

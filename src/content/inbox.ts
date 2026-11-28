@@ -79,7 +79,13 @@ export function openSubmissionRecord(
       envelope.createdAt,
       envelope.manifest,
       ports.settings.maxBufferedSize,
-      (entry, ciphertext) => openSubmissionPart(record, envelope, entry, ciphertext),
+      (entry) => {
+        const contentKey = envelope.contentKey.slice();
+        return {
+          open: (ciphertext) => openSubmissionPart(record, { ...envelope, contentKey }, entry, ciphertext),
+          release: () => ports.suite.wipe(contentKey),
+        };
+      },
       (entry, source) =>
         withKeyCopy((k) => ports.suite.wipe(k), envelope.contentKey, (contentKey) => openSubmissionPartStream(record, { ...envelope, contentKey }, entry, source)),
       () => ports.suite.wipe(envelope.contentKey),
