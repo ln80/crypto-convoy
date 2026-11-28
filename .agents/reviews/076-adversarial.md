@@ -127,3 +127,5 @@ The rule counts findings the [action rule](../guides/direction.md#the-action-rul
 Under that practice: no freeze candidate; clean since 073: 074, 075, and this review resets it.
 
 The user decides which reading applies. Either way, A, B, D and E's fixes and C's text are done before the first release.
+
+**The user's decision (2026-11-28): the letter.** A and B don't reset the count, and the stop rule now says so (ledger, `protocol-review` skill). **Freeze candidate since reviews 075 (`change`) and 076 (`adversarial`).** A, B, D and E's fixes and C's text are still done before the first release.

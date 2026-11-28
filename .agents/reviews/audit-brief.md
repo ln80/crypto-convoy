@@ -2,7 +2,7 @@
 
 Where an external audit of crypto-convoy should spend its time: the areas the project's own checks covered least. Kept by the [protocol-review](../skills/protocol-review/SKILL.md) workflow. A review that leaves an area unchecked, or a model that leaves a case out, adds it here; an area an audit or a deeper review covers leaves, with where it was covered.
 
-**Status:** no audit engaged (2026-11-01). The stop rule's other prerequisites are met: freeze candidate since reviews 040 and 041, formal models done (plan 027, review 042). The audit is the last step before the first release freezes the vectors (§13). Until then, the cheaper steps at the end lower the risk, not replace the audit.
+**Status:** no audit engaged (2026-11-28). Freeze candidate again since reviews 075 and 076 (the stop rule as the user read it after review 076). The formal models (plan 027, review 042) predate D-68, D-69 and plans 033 to 041: check them against the current protocol before the audit. The audit is the last step before the first release freezes the vectors (§13). Until then, the cheaper steps at the end lower the risk, not replace the audit.
 
 ## What the project has already checked
 
