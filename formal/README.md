@@ -162,18 +162,19 @@ Roles: an owner, who draws an invite seed and signs a ticket over the invite pub
 | --- | --- | --- |
 | `executable` | an owner-delivered invite yields keys read as proven | trace found |
 | `proven_keys_come_from_the_link` | SP-24, review 047 B: keys read as invite-proven for an account were made by that account with the invite, unless the owner key was stolen or the link reached the attacker; the server alone substitutes no joiner's keys | verified |
-| `bound_invite_proves_only_its_account` | review 052 B: a bound invite's proof counts only for its invitee, even once the link leaked | verified |
+| `binding_read_is_the_signed_one` | review 052 B, review 082 A: the binding a proof is read with is the one the owner signed, so a leaked bound link reads neither as unbound nor as bound to another account | verified |
+| `bound_invite_proves_only_its_account` | review 052 B: a bound invite's proof counts only for its invitee. It restates the client's comparison (`BoundTicket`); with the lemma above, a bound invite proves only its invitee's keys, even once the link leaked | verified |
 | `attack_TH43_link_holder` | TH-43, accepted: someone holding an unbound link proves keys of its own | trace found |
 | `attack_TH04_server_delivered` | TH-04, accepted: a link the server delivered lets it prove keys of its own for the joiner's account | trace found |
 
-Mutations: `MUT_NO_TICKET_CHECK` (the proof reads without the ticket) breaks `proven_keys_come_from_the_link`; `MUT_UNBOUND_READ` (a bound ticket counts for any account) breaks `bound_invite_proves_only_its_account`.
+Mutations: `MUT_NO_TICKET_CHECK` (the proof reads without the ticket) breaks `proven_keys_come_from_the_link`; `MUT_UNBOUND_READ` (a bound ticket counts for any account) breaks `bound_invite_proves_only_its_account`; `MUT_BINDING_UNSIGNED` (the ticket verifies, but the binding is read from the record) breaks `binding_read_is_the_signed_one`. The bound-invite lemma holds even with the ticket check removed (review 082 A): the signed-binding lemma is what tests the ticket.
 
 Abstractions:
 
 - Ideal signatures. One owner per team, never replaced: an invite stops proving once its owner re-keys or leaves (D-68), which needs owner changes, not modelled.
 - The joiner's check of the chain from the link's anchor is `chain.spthy`'s (`anchored_join_holds_the_real_version`), not repeated.
 - The server is the attacker: it publishes any member keys under any account. It reads a link only through `Deliver_by_server` (TH-04) or `Link_kept` (TH-43); `Deliver_by_owner_*` is the integration's authentic, secret delivery.
-- The bound check is a restriction on what the owner's client reads (`BoundTicket`), as the code's comparison of the ticket's invitee with the account.
+- The bound check is a restriction on what the owner's client reads (`BoundTicket`), as the code's comparison of the ticket's invitee with the account. The code verifies the ticket with the account among the signed fields (`ticketSigner`), so the binding is never read from an unsigned field, as `binding_read_is_the_signed_one` assumes.
 
 Results (Tamarin 1.12.0, 2026-11-28): every lemma as expected in 37 s; each mutation breaks its lemma in about 4 s.
 
@@ -181,14 +182,14 @@ What it shows: D-68's owner side holds as designed. Keys an owner reads as invit
 
 ### `own-rekey.spthy`: owners' own re-keys (§6.8, §6.9, D-47; plan 044)
 
-`recovery.spthy`'s abstraction of the recovery proof, with key versions, the vault's newest bundle, a device thief copying bundles, and the owner's own `reconcile`. It is a separate model: versions need the held keys as a linear fact, which `recovery.spthy`'s lemmas and search don't.
+`recovery.spthy`'s abstraction of the recovery proof, with key versions, the vault's newest bundle, and the owner's own `reconcile`. It is a separate model: versions need the held keys as a linear fact, which `recovery.spthy`'s lemmas and search don't.
 
 | Lemma | Property | Expected |
 | --- | --- | --- |
 | `phrase_key_secret`, `held_keys_carry_the_phrase_key` | helpers, as in `recovery.spthy`, over versioned keys | verified |
 | `executable` | an owner's own re-key with the phrase is approved by its own `reconcile` | trace found |
-| `own_approval_needs_the_vault_and_the_phrase` | D-47, SP-23: keys an owner's own `reconcile` approves were made by its vault with the phrase, unless the phrase leaked or the stored recovery key was rewritten | verified |
-| `own_approval_only_the_newest_bundle` | review 061 A: an owner's own approval never counts a bundle its vault had already replaced | verified |
+| `own_approval_needs_the_vault_and_the_phrase` | D-47, SP-23: keys an owner's own `reconcile` approves were made by its vault with the phrase, unless the phrase leaked or the stored recovery key was rewritten. Derived from the proof: it would hold without the vault's bundle (review 082 B) | verified |
+| `own_approval_only_the_newest_bundle` | review 061 A: an owner's own approval never counts a bundle its vault had already replaced. It restates the restriction `NewestBundle` (review 082 B) | verified |
 | `attack_065A_pending_copy` | TH-13, review 065 A, accepted: a proven re-key copied while it was the vault's newest is approved by another owner's `reconcile` after the vault replaced it, the newer keys hidden | trace found |
 
 Mutations: `MUT_OWN_NO_PROOF` (the owner's own approval skips the proof, as before review 063 A) breaks `own_approval_needs_the_vault_and_the_phrase`; `MUT_OWN_ANY_BUNDLE` (any bundle the vault ever held counts, as before review 061 A) breaks `own_approval_only_the_newest_bundle`.
@@ -196,14 +197,15 @@ Mutations: `MUT_OWN_NO_PROOF` (the owner's own approval skips the proof, as befo
 Abstractions:
 
 - **Versions:** bounded at three (1, 2, 3), as `chain.spthy`'s DEPTH3. Unbounded, the search follows the vault's history without end: every lemma timed out, the trivial `phrase_key_secret` included. "Newer" is a table of those versions.
-- **The vault's bundles:** every bundle the vault made is a persistent record that a device thief may copy. "The newest" is a restriction on the vault's own history (`NewestBundle`), as the code compares the session's newest bundle. A rule that consumed and re-produced the vault's newest unchanged made the search loop.
+- **The vault's bundles:** every bundle the vault made is a persistent record. "The newest" is a restriction on the vault's own history (`NewestBundle`), as the code compares the session's newest bundle: the model assumes that check, it doesn't derive it; the code's is tested in `test/security/secure-account.test.ts` (the 061 A and 063 A cases). A rule that consumed and re-produced the vault's newest unchanged made the search loop.
+- **A device thief's copy:** every proven re-key is published when made (`!Proof`, `Out`), which over-approximates a thief keeping a pending one (TH-13). `Copy_bundle` only marks the copy in the 065 A trace; the attacker gains nothing from it (review 082 C).
 - **The server:** it serves any subset of the published keys, so it can hide the newest (TH-13).
 
-**Not proven: freshness** (review 042 D). That once keys of a version are approved, keys of an earlier version are never approved again: every approval requires keys newer than the keys held (restriction `Newer`), but proving that the keys held at an approval are the latest approved needs an induction over the linear chain of held keys. That induction didn't terminate within minutes in two formulations, with versions bounded at three. The lemma is stated in the model's comments, not run; the audit brief lists it.
+**Not proven: freshness** (review 042 D). That once keys of a version are approved, keys of an earlier version are never approved again: every approval requires keys newer than the keys held (restriction `Newer`), but proving that the keys held at an approval are the latest approved needs an induction over the linear chain of held keys. That induction didn't terminate within minutes in two formulations, with versions bounded at three, nor did a split into the bound's two cases without induction (review 082). The lemma is stated in the model's comments, not run; the audit brief lists it.
 
 Results (Tamarin 1.12.0, 2026-11-28): every lemma as expected in 39 s; the mutations break their lemmas in 1 s and 29 s.
 
-What it shows: D-47 holds as designed. An owner's own approval needs both its vault's newest bundle and the phrase's proof, and each check is needed (the two mutations are reviews 063 A and 061 A). The accepted 065 A gain, a pending copy approved by another owner when the server hides the newer keys, appears as a trace.
+What it shows: D-47 holds as designed. An owner's own approval needs the phrase's proof, derived, and the mutation without it is review 063 A. The newest-bundle check (review 061 A) is assumed as a restriction and tested in the code; its mutation shows only that the restriction is what the lemma rests on. The accepted 065 A gain, a pending copy approved by another owner when the server hides the newer keys, appears as a trace.
 
 ## Not modelled
 

@@ -26,6 +26,8 @@ begin
  * Mutations (scripts/check-formal.mjs):
  * - MUT_NO_TICKET_CHECK: the proof reads without checking the ticket.
  * - MUT_UNBOUND_READ: a bound ticket counts for any account.
+ * - MUT_BINDING_UNSIGNED: the ticket verifies, but the binding read comes from the record, not from
+ *   what the ticket signed.
  */
 
 builtins: signing
@@ -95,7 +97,17 @@ rule Read_proof:
   [ !TeamOwner(T, opk), In(<'mk', T, A, k, ipk, tk, b, s>) ]
   --[ Eq(verify(s, <'member-keys-invite', T, A, k>, ipk), true), Bound(b, A), ReadAsProven(T, A, k, ipk, b) ]->
   [ ]
-#else
+#endif
+#ifdef MUT_BINDING_UNSIGNED
+rule Read_proof:
+  [ !TeamOwner(T, opk), In(<'mk', T, A, k, ipk, tk, b, s>), In(signed) ]
+  --[ Eq(verify(tk, <'invite-ticket', T, ipk, signed>, opk), true),
+      Eq(verify(s, <'member-keys-invite', T, A, k>, ipk), true),
+      Bound(b, A),
+      ReadAsProven(T, A, k, ipk, b) ]->
+  [ ]
+#endif
+#ifdef not MUT_NO_TICKET_CHECK & not MUT_BINDING_UNSIGNED
 rule Read_proof:
   [ !TeamOwner(T, opk), In(<'mk', T, A, k, ipk, tk, b, s>) ]
   --[ Eq(verify(tk, <'invite-ticket', T, ipk, b>, opk), true),
@@ -132,8 +144,16 @@ lemma proven_keys_come_from_the_link:
        | (Ex seed #r. ipk = pk(seed) & LinkViaServer(t, seed) @ #r)
        | (Ex seed #r. ipk = pk(seed) & LinkKept(t, seed) @ #r)"
 
-// Review 052 B: a bound invite's proof counts only for its invitee's account, even once the link
-// leaked, unless the owner key was stolen.
+// Review 052 B, review 082 A: the binding a proof is read with is the one the owner signed, so a
+// leaked bound link can't be read as unbound or as bound to another account, unless the owner key
+// was stolen. With `bound_invite_proves_only_its_account` (the client's comparison, `BoundTicket`,
+// restated), a bound invite proves only its invitee's keys.
+lemma binding_read_is_the_signed_one:
+  "All t a k ipk b #i. ReadAsProven(t, a, k, ipk, b) @ #i
+     ==> (Ex seed #j. ipk = pk(seed) & Invite(t, seed, b) @ #j) | (Ex #r. RevealOwner(t) @ #r)"
+
+// Review 052 B: a bound invite's proof counts only for its invitee's account. This restates the
+// client's comparison (`BoundTicket`); that the binding can't be stripped is the lemma above.
 lemma bound_invite_proves_only_its_account:
   "All t a k ipk b #i. ReadAsProven(t, a, k, ipk, b) @ #i & not (b = 'unbound')
      ==> b = a | (Ex #r. RevealOwner(t) @ #r)"

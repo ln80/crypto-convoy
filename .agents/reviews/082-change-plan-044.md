@@ -64,6 +64,10 @@ Not checked: the Tamarin source for identity loops in the other models (unchange
 
 A (model, Free), B, C, and D (done here).
 
+## Resolution
+
+A to C fixed in the same branch: `binding_read_is_the_signed_one` in `invite.spthy` with a mutation of its own, `MUT_BINDING_UNSIGNED` (the ticket verifies, but the binding is read from the record), which falsifies it in 8 steps; `MUT_NO_TICKET_CHECK` falsifies it too. The model's comments and the README now say which checks are derived and which are assumed, and that `Copy_bundle` is a marker. Tamarin's preprocessor rejects an `#ifdef` nested in a skipped branch, so the three `Read_proof` variants are flat blocks.
+
 ## Verdict
 
 No protocol finding; nothing the action rule counts. The freeze count is unchanged.

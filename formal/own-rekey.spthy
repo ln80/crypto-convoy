@@ -18,8 +18,9 @@ begin
  * - As `recovery.spthy`: ideal recovery signatures in a store (`!Proof`); the attacker publishes any
  *   keys under any account (A11), rewrites the stored recovery key (A7, A9 with the account key), and
  *   learns a phrase (A8).
- * - The server serves any subset of the published keys, so it can hide the newest (TH-13). A device
- *   thief (A7, A9) copies any bundle the vault holds while it is the newest (`Copy_bundle`).
+ * - The server serves any subset of the published keys, so it can hide the newest (TH-13). Proven
+ *   re-keys are published when made, which over-approximates a device thief (A7, A9) keeping a
+ *   pending one; `Copy_bundle` marks the copy (review 082 C).
  * - Versions are bounded at three (1, 2, 3), as `chain.spthy`'s DEPTH3: an unbounded chain of
  *   re-keys makes the search follow the vault's history without end. Teams and accounts are unbounded.
  *
@@ -86,14 +87,16 @@ rule Rekey_without_phrase:
   [ VaultNewest(A, T, <'mk', T, A, <'s', v>, pk(~k), rpk>), !Bundle(A, T, <'mk', T, A, <'s', v>, pk(~k), rpk>),
     Out(<'mk', T, A, <'s', v>, pk(~k), rpk>) ]
 
-// A7, A9: a device thief copies a bundle the vault holds, a re-key pending included (TH-13). Every
-// bundle the vault made is a persistent record (`!Bundle`), which keeps the search from looping on the
-// vault's newest one.
+// A7, A9: a device thief copies a bundle the vault holds, a re-key pending included (TH-13). A marker
+// only (review 082 C): every proven re-key is published when made (`!Proof`, `Out`), which
+// over-approximates a thief keeping a pending one. Every bundle the vault made is a persistent record
+// (`!Bundle`), which keeps the search from looping on the vault's newest one.
 rule Copy_bundle:
   [ !Bundle(A, T, k) ] --[ Copied(A, T, k) ]-> [ ]
 
 // Review 061 A: the owner's own approval counts a bundle only while it is the vault's newest: one the
-// vault replaced never counts. The check is this restriction on the vault's own history.
+// vault replaced never counts. The check is this restriction on the vault's own history: assumed, not
+// derived (review 082 B); the code's comparison is tested in `test/security/secure-account.test.ts`.
 #ifdef MUT_OWN_ANY_BUNDLE
 restriction NewestBundle:
   "All a t k #i. OwnFrom(a, t, k) @ #i ==> T"
@@ -146,21 +149,24 @@ lemma executable:
      & not (Ex b #r. RewriteStoredKey(b) @ #r)"
 
 // D-47, SP-23: keys an owner's own `reconcile` approves were made by its vault with the phrase, unless
-// the phrase leaked or an account-key holder rewrote the stored recovery key.
+// the phrase leaked or an account-key holder rewrote the stored recovery key. Derived from the proof
+// premise alone: the vault's bundle isn't needed for it (review 082 B).
 lemma own_approval_needs_the_vault_and_the_phrase:
   "All a t k #i. OwnApproved(a, t, k) @ #i
      ==> (Ex #j. UserProved(a, t, k) @ #j)
        | (Ex #r. RevealPhrase(a) @ #r)
        | (Ex #r. RewriteStoredKey(a) @ #r)"
 
-// Review 061 A: an owner's own approval never counts a bundle its vault had already replaced.
+// Review 061 A: an owner's own approval never counts a bundle its vault had already replaced. The
+// restriction `NewestBundle` restated (review 082 B).
 lemma own_approval_only_the_newest_bundle:
   "All a t k k2 #i #j. OwnApproved(a, t, k) @ #i & Replaced(a, t, k, k2) @ #j & #j < #i ==> F"
 
 // Review 042 D, §6.9, freshness: what an account holds only moves forward, so keys of an earlier
 // version than keys already approved are never approved again. Stated, not proven: over the linear chain
 // of held keys, Tamarin's induction (as `HeldAt(a, t, v1) @ i & HeldAt(a, t, v2) @ j & i < j ==> v1 << v2`)
-// doesn't terminate within minutes, even with versions bounded at three (plan 044, formal/README.md).
+// doesn't terminate within minutes, even with versions bounded at three, nor does a split into the bound's two
+// cases without induction (plan 044, review 082, formal/README.md).
 // Each approval needs keys newer than those held (restriction `Newer`); what isn't proven is that the
 // keys held at an approval are always the latest approved.
 
