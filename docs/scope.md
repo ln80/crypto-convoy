@@ -158,6 +158,7 @@ Measured on the in-memory store (review 079), for planning:
 
 - **A team key version record** carries the whole roster: about 0.34 KiB per member (4 KiB for 10 members, 17 KiB for 50). Every access change adds one (D-37).
 - **Once per device session**, an owner's first overview, or the first item older than the session's floor, reads the team's history below the floor: about 0.34 KiB × members × versions (1.7 MB at 50 × 100, 8.3 MB at 50 × 500), kept in memory for the session.
+- **Opening a team** reads the versions added since the account last opened it through the vault (its floor, §5.8), about 0.34 KiB × members each; the vault then raises the floor to the tip.
 - **Everything else is bounded** by the roster, not the history: opening a team at its floor, a rotation, `reconcile`, a seal, `warnings()`, each below about 100 KiB at 50 members.
 - **Envelope for v1:** members × versions up to about 20,000 per team (about 7 MB for that first read). Beyond it, the cost is the first read per session; a device cache of the pinned records, or a record format that splits rosters from the key chain, are later work.
 - Call `warnings()` when the vault opens, not on every render: it reads each team's member keys.
