@@ -1,51 +1,46 @@
 # Security policy
 
-> Authoring guide. Fill this when a public release is close, after the design documents under `docs/`. Do not publish a reporting channel until GitHub private vulnerability reporting is turned on for the repository. A placeholder address is worse than none.
+crypto-convoy is end-to-end encryption code: a flaw in it can expose what it protects. Reports are welcome and taken seriously.
 
-## Role
+The design is documented, and a report is easiest to act on when it names what it breaks:
 
-Answers: **how should vulnerabilities be reported and handled?**
+- [docs/threat-model.md](docs/threat-model.md): assets, adversaries, assumptions, `TH-` ids, and the risks the protocol accepts
+- [docs/security-properties.md](docs/security-properties.md): guarantees and the tests that check them, `SP-` ids
+- [docs/key-hierarchy.md](docs/key-hierarchy.md): keys and their lifecycles
+- [docs/protocol.md](docs/protocol.md): algorithms, records and operations
 
-This is project governance, not a description of the cryptography. The design lives in:
+## Supported versions
 
-- [docs/threat-model.md](docs/threat-model.md) — assets, adversaries, assumptions, `TH-` ids
-- [docs/security-properties.md](docs/security-properties.md) — guarantees and how they are checked, `SP-` ids
-- [docs/key-hierarchy.md](docs/key-hierarchy.md) — keys and lifecycle
-- [docs/protocol.md](docs/protocol.md) — algorithms, envelopes, and operations
+No version has been released. Security fixes go to the `main` branch.
 
-## Audience
+## Reporting a vulnerability
 
-Security researchers, users, maintainers.
+Report privately through GitHub: [open a private vulnerability report](https://github.com/ln80/crypto-convoy/security/advisories/new) (the repository's **Security** tab, then **Report a vulnerability**).
 
-## Sections to write before publication
-
-### Supported versions
-
-A table of which released versions still receive security fixes. Omit it until versions exist. Do not list `0.0.0` as supported.
-
-### Reporting a vulnerability
-
-The private channel. Use GitHub private vulnerability reporting. Say explicitly that exploitable issues must not be filed as public GitHub issues.
+Do not file exploitable issues as public GitHub issues, pull requests or discussions.
 
 A useful report includes:
 
-- Affected version or commit.
-- The `TH-` or `SP-` id when one applies.
-- Impact and a minimal reproduction.
-- Whether the reporter wants credit.
+- the affected commit;
+- the `TH-` or `SP-` id it breaks, when one applies;
+- the impact, what the attacker must hold (the server, a session, a device, a credential…), and a minimal reproduction;
+- whether you want credit, and under which name.
 
-### Disclosure and coordination
+A risk the threat model already lists as accepted is not a vulnerability by itself. A report showing that its reason no longer holds, or that it combines with another into something worse, is one.
 
-How long the reporter should wait, who is told, and when a public advisory is published.
+## Disclosure and coordination
 
-### Security updates
+- You get an acknowledgement within 7 days, and an assessment within 30.
+- We agree on a disclosure date with you. The default is 90 days after the report, or when a fix ships, whichever comes first.
+- The fix, a GitHub security advisory and the credit you asked for are published together.
+- Please don't disclose before that date unless we agree to it. If the report goes unanswered past the acknowledgement window, you may disclose.
 
-How fixes ship (release, advisory) and where users should look.
+## Security updates
 
-### Support limitations
+Fixes are published as GitHub security advisories on this repository. Once releases exist, each fix also ships as a release that names its advisory.
 
-What the project does not promise. Include the audit status honestly, for example that the project has not had an independent security audit, until that changes.
+## Support limitations
 
-## Not yet in force
-
-Private vulnerability reporting is not configured. There is no disclosure address in this file on purpose.
+- crypto-convoy is pre-release and has had **no independent security audit**. The protocol has been reviewed internally, and parts of it are checked by Tamarin models (`formal/`), but neither of these is an audit.
+- The library's guarantees hold only when the integration meets its duties ([docs/scope.md](docs/scope.md), [docs/integration.md](docs/integration.md)). A flaw in an application built on crypto-convoy belongs to that application.
+- Vulnerabilities in libsodium, `@noble/curves` or `@scure/bip39` go to those projects. Report them here as well if crypto-convoy uses the affected function in a way that matters.

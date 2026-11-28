@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "End-to-end encrypted team storage: account keys, team keys shared through an untrusted server, encrypted items, link shares and inboxes.",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

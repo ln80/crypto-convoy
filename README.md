@@ -71,3 +71,15 @@ The rest of the client API is in [docs/using.md](docs/using.md). How a backend i
 | [docs/decisions.md](docs/decisions.md) | Why is the design the way it is? |
 
 Instructions for AI coding agents live in [AGENTS.md](AGENTS.md). `npm test` runs the suites. `npm run check:spec` checks these documents against each other.
+
+## Security
+
+Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue.
+
+## License
+
+crypto-convoy is free software under the [GNU Affero General Public License v3.0 or later](LICENSE) (`AGPL-3.0-or-later`). You may use, study, change and share it. If you distribute software that includes it, a web application whose code reaches browsers included, you must offer its recipients that software's complete source under the same license. If you change crypto-convoy and let users interact with your version over a network, you must offer them its source too.
+
+A commercial license, without those obligations, is available from the copyright holder: ask through the [maintainer's GitHub profile](https://github.com/ln80).
+
+Reviews, vulnerability reports and issues are welcome from anyone. Code contributions need a contributor agreement that lets the project keep offering both licenses. Until one is published, pull requests can't be merged; open an issue to discuss a change instead.
