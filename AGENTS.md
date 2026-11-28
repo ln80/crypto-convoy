@@ -46,6 +46,7 @@ Never implement behaviour the protocol doesn't specify. If the spec is missing o
 | `npm test` | Unit, properties, security and compatibility projects |
 | `npm run test:security` | Adversarial tests only |
 | `npm run test:fuzz` | Bounded fuzzing (opt-in) |
+| `npm run bench` | What a device fetches per operation, for a few team sizes (opt-in, plan 043) |
 | `npm run test:browser` | Browser adapter tests (Node, with fake IndexedDB) |
 | `npm run check:spec` | Consistency of `docs/` (labels, ids, § references, vectors, traceability, product terms, threat index, threats ↔ properties, errors, tables, retired wording in `scripts/retired-terms.json`) |
 | `npm run build` | Library build: `crypto-convoy`, `crypto-convoy/browser`, `crypto-convoy/testing` |

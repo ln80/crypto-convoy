@@ -38,6 +38,7 @@
     "test:security": "vitest run --project security",
     "test:compatibility": "vitest run --project compatibility",
     "test:fuzz": "vitest run --project fuzz",
+    "bench": "vitest run --project bench",
     "test:all": "vitest run",
     "test:watch": "vitest",
     "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run test:package",

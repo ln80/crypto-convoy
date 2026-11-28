@@ -38,6 +38,16 @@ export default defineConfig({
       },
       {
         test: {
+          // Opt-in: `npm run bench` (plan 043).
+          name: "bench",
+          include: ["test/bench/**/*.test.ts"],
+          fileParallelism: false,
+          testTimeout: 600_000,
+          ...node,
+        },
+      },
+      {
+        test: {
           name: "fuzz",
           include: ["test/fuzz/**/*.test.ts"],
           fileParallelism: false,
