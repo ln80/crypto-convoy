@@ -844,7 +844,7 @@ What a team session reports to the integration after loading (§6.1):
 | `DEVICE_NOT_REGISTERED` | This device has no current wrap (revoked or rotated). | After a PIN or recovery phrase unlock |
 | `PIN_NOT_SET_UP` | The account has no PIN at its current version (rotated with the phrase alone, D-40). | Unlock with the phrase or a device, then set a PIN |
 | `NOT_GRANTED` | The member doesn't hold the version required. | After an owner approves |
-| `STALE_VERSION` | A write used a version that is no longer current, or a credential changed or was upgraded during an account rotation (§5.7 step 5). | After reloading team state; a rotation, by running it again |
+| `STALE_VERSION` | A write used a version that is no longer current; a write, invite or anchor is below the version a failed rotation of the session sent (§6.6 step 6); a credential changed or was upgraded during an account rotation (§5.7 step 5); or an unlock was overtaken by a rotation. | After reloading team state, or retrying the failed team rotation; an account rotation, by running it again; an unlock, by unlocking again |
 | `LAST_OWNER` | The account is a listed owner: it steps down first (`setOwners` without it); the only owner can't (D-65). | After stepping down, or after another owner removes it |
 | `NOT_AN_OWNER` | The caller isn't an owner of the current version, so it can't run an owner operation (a caller without current access gets `NOT_GRANTED`). | No |
 | `RECOVERY_NOT_SET_UP` | No recovery wrap at the current version: needed to create or join a team, and by every operation that takes the phrase (§5.4, §5.7, §5.10, D-35). | After setting up recovery, or a support restore |

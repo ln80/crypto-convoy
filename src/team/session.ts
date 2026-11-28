@@ -383,10 +383,6 @@ export class TeamSession {
     return this.#chain?.records.at(-1);
   }
 
-  #record(version: number): TeamKeyVersion {
-    return this.#requireChain().records.find((r) => r.version === version)!;
-  }
-
   async #load(): Promise<void> {
     if (this.#bundles.length === 0) {
       this.#state = "not-joined";
@@ -470,8 +466,9 @@ export class TeamSession {
   /** Who holds `version`: its roster (D-37). Throws `TRUST_FAILURE`. */
   async #holdersOf(version: number): Promise<Holder[]> {
     return this.#guard(async () => {
-      await this.#chainFrom(version);
-      return holdersOf(this.#record(version));
+      // The chain this call extended: a reload meanwhile keeps its own, which may not reach `version` (review 078 A).
+      const chain = await this.#chainFrom(version);
+      return holdersOf(chain.records.find((r) => r.version === version)!);
     });
   }
 
