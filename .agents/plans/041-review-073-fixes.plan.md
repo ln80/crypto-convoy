@@ -1,6 +1,6 @@
 # Plan 041: review 073's fixes
 
-Status: draft (2026-11-28), awaiting approval.
+Status: draft (2026-11-28), revised after [review 074](../reviews/074-design-review-073-fixes.md) (`design`); awaiting approval of the revision.
 
 ## Context
 
@@ -10,7 +10,14 @@ Review 073 (`adversarial`, three fresh-context reviewers) found:
 - **073-D:** a combined attack whose acceptance rested on a wrong premise.
 - **073-E to G:** small fixes and text.
 
-**The user decided (2026-11-28) on 073-C: re-read before the switch** (option 1). The A2-timed form stays an accepted, documented two-actor residual. Option 2, a server compare-and-set on the account's records, was rejected for its cost: new server state and a server contract rule.
+**The user decided (2026-11-28) on 073-C: re-read before the switch** (option 1). The A2-timed form stays an accepted, documented two-actor residual. Option 2, a server compare-and-set on the account's records, was rejected for its cost.
+
+**Review 074 (`design`) changed how the re-read is done**:
+- the draft's restart spent a second PIN evaluation (074-A) and missed what `secureAccount` reads first (074-B);
+- device wraps in the snapshot gave a session a cheap lever (074-C);
+- three listings let the server pass the comparison (074-D).
+
+The revision reads the member wraps once, last, right before the switch, and compares only the PIN and recovery wraps, from the start of the vault method. Review 074-E dropped 073-E's code fix (the local anchor as a root): it would hand A9 and A7 a lever against `secureAccount` and invite joins, for a combined attack. 073-E is accepted with 073-D.
 
 ## Gate
 
@@ -18,55 +25,53 @@ Review 073 (`adversarial`, three fresh-context reviewers) found:
 | --- | --- | --- | --- |
 | 073-A: `part()` copies its key before awaiting the source; the harness refuses a zero key tried in any run | Small | None in the protocol | None |
 | 073-B: a switch that fails with `STORE_ERROR` re-reads the version and the recovery wrap it built, and adopts a stored rotation | Small | One re-read and one check (§5.7) | None |
-| 073-C: a rotation re-reads the account's records at its version right before the switch, and starts over once if they changed | Small | One listing, one comparison, one retry (§5.7) | Users: a rotation racing another device's write restarts once by itself; twice is `STALE_VERSION`; one racing a phrase replacement is `WRONG_CREDENTIAL` |
-| 073-E: the local anchor among `rekey`'s and `joinTeam`'s roots | Small | One root in two lists (§5.9, §6.4, D-54) | None |
-| 073-G1: readers `checkId` the ids the caller expects | Small (availability) | One check per reader | None |
-| 073-C, D, F, G2, G3: text | Free | — | Integrators: three sentences in the integration guide |
+| 073-C: `rotate` and `secureAccount` read the PIN and recovery wraps first and compare them right before the switch; the member keys wraps are listed once, last | Small | Two `get`s, one comparison, the listing moved (§5.7, §5.11) | Users: a rotation racing a credential change on another device is `STALE_VERSION`; the retry of a replaced phrase is `WRONG_CREDENTIAL` |
+| 073-G1: `checkId` at the fetch choke points | Small (availability) | Four checks | None |
+| 073-C, D, E, F, G2, G3: text | Free | — | Integrators: four sentences in the integration guide |
 
 - **Integrators:** no new port, method or duty. The integration guide:
   - asks for no account operation on another device while one rotates;
-  - says to open the team through the vault after an owner change;
+  - says to open the team through the vault after an owner change, before adding a device, re-keying or securing the account;
   - says invites anchored below a removal, whenever made, are suspect;
   - says to index records by their parsed JSON values.
-- **Users:** see 073-C's row. No new error code.
+- **Users:** see 073-C's row. No new error code, no second PIN evaluation.
 - **Reach:** none.
 - **API:** not breaking.
 
 ## Design
 
-- **073-A.** `Opened.part()` takes `withKeyCopy` around its body, copying the key synchronously before the first await, and wipes the copy when it ends (`src/content/opened.ts`, as `partStream`). The key-lifetime harness requires `tried` to be empty in every run, rejected ones included: a run that tried a zero key is the bug, whatever it returned. SP-18, SP-01.
-- **073-C, `rotateAccount`** (`src/account/rotation.ts`, §5.7):
-  1. **Snapshot first.** Before `verifyPhrase`, read the snapshot: the listing of `member-keys-wrap` and of `account-key-wrap` at version a (PIN, recovery and every device), as canonical JSON.
-  2. **Build as today.**
-  3. **Re-read right before the commit.** If the snapshot differs:
-     - wipe what was built (the new account key, the bundles);
-     - start over once from step 1, which re-runs `verifyPhrase`, so a phrase replaced meanwhile makes the rotation `WRONG_CREDENTIAL` instead of reverting it;
-     - a second difference is `STALE_VERSION`.
-  4. **What a restart picks up:**
-     - a team created, joined or re-keyed meanwhile, which the restart re-wraps;
-     - a `leaveTeam`, which it honours;
-     - a floor raise, which it keeps.
-
-     A PIN changed meanwhile is overridden by the rotation's own `newPin`, or dropped without one (D-40): that is the rotation's stated intent, and `using.md` says so.
-
-   `secureAccount` runs the same function, so it inherits this. Its first team listing is merged with `rotated.teams` as today (review 059 C).
-- **073-B, after the commit.** If `commit` fails with `STORE_ERROR`:
-  1. read the current account key version, and the recovery wrap at a + 1;
-  2. if the version is a + 1 and the wrap's `wrappedRecoveryPublicKey` opens under the new account key to the public key written, the batch was stored. The rotation returns as on success, and `secureAccount` re-keys the teams. Only this call knows the new key, so nobody else can build that record (§6.6 step 6, review 059 A);
+- **073-A.**
+  - `Opened.part()` runs its body with `withKeyCopy`: it copies the key synchronously before its first await and wipes the copy when it ends (`src/content/opened.ts`, as `partStream`). A read started before `close()` completes, as `using.md` says for streams.
+  - The key-lifetime harness requires `tried` to be empty in every run, rejected ones included.
+  - SP-18, SP-01.
+- **073-C (§5.7, §5.11).**
+  1. **Credential snapshot.** `rotate` and `secureAccount` read the PIN and recovery wraps at version a (`get`) before anything else: before `typedPhrase`, `#refuseCurrentPin` and any evaluation (074-B).
+  2. **Build as today:**
+     - the phrase check and the PIN refusal;
+     - `pinWrap`, one evaluation (074-A);
+     - the recovery wrap and the device wrap under the new key.
+  3. **Right before the switch, with no other await between its parts** (074-D):
+     1. re-read the PIN and recovery wraps; if either differs from the snapshot (canonical JSON, or absent vs present), `STALE_VERSION`, with nothing written. The user's retry re-runs everything: a replaced phrase then gives `WRONG_CREDENTIAL`, and a replaced PIN is checked again;
+     2. list the `member-keys-wrap` records at a, once;
+     3. re-wrap them, keeping each floor;
+     4. read the local device;
+     5. commit.
+  4. **Device wraps are never compared.** Other devices are cut by design (D-10, 074-C).
+  5. **The window that remains** is the one round trip from the listing to the switch applying. An honest write in it is still lost, and a server can widen it: accepted, and documented in SP-09, SP-26, §5.7 and the integration guide.
+  6. **`secureAccount`'s first team listing** stays merged with `rotated.teams` (review 059 C). A team left in the window is reported failed (`NOT_GRANTED`).
+- **073-B (§5.7, §6.6 step 6), after the commit.** If `commit` fails with `STORE_ERROR`:
+  1. read the current account key version, and the recovery wrap at a + 1 (parsed at a + 1), keeping the new key until then;
+  2. if the version is a + 1 and the wrap's `wrappedRecoveryPublicKey` opens under the new key to the public key written, adopt: return as on success, and `secureAccount` re-keys;
   3. otherwise rethrow `STORE_ERROR`.
 
-  `STALE_VERSION` (refused) is unchanged.
-- **073-E.**
-  - `rekeyTeam` adds the context's local anchor (`ports.anchors?.getAnchor`) to its roots, unless an owner's anchor is given (that replaces every root, D-54).
-  - `joinTeam` adds it to the anchors it checks, both with and without held keys.
-  - §5.9 and §6.4 list it; D-54's current rules already count it as a root. A planted local anchor can only fail the team (TH-20).
-- **073-G1.** `openItem`, `openSubmission`, `inboxLinkKey` and `openSharedItem` call `checkId` on the ids they are given, before any read: `MALFORMED_RECORD` (§9).
+  `STALE_VERSION` (refused) is unchanged. A partly stored version that the server adopts for us has today's "acknowledged but dropped" outcome (TH-28).
+- **073-G1.** `checkId` in `#fetchItem` (`src/team/session.ts`) and `fetchInbox` (`src/content/inbox.ts`), on `submissionId` in `openSubmissionRecord`, and on `teamId` and `itemId` in `openSharedItem` (`src/content/link-client.ts`): `MALFORMED_RECORD` (§9), before the store is called. That covers `openItem`, `shareLinkKey`, `inboxLinkKey`, `replaceInbox` and `openSubmission`.
 - **Text:**
   - 073-C:
-    - SP-09's Limit and SP-26's Limits: a rotation racing another device's write at the old version, with the server timing it;
-    - §5.7: the re-read and the adoption;
+    - SP-09's Limit and SP-26's Limits: a write on another device at the old version, in the round trip before the switch or when the server times it, is archived by the switch;
+    - §5.7 and §5.11: the credential comparison, the late listing, the adoption;
     - the integration guide and `using.md`.
-  - 073-D: TH-38's Limit, the 049-B residual's wording, the integration guide (open the team through the vault, `openTeam` or `exportTeamKeys`, after an owner change, before adding a device).
+  - 073-D and E: TH-38's Limit and the 049-B residual's wording; the integration guide (open the team through the vault, `openTeam` or `exportTeamKeys`, after an owner change, before adding a device, re-keying or securing the account).
   - 073-F: TH-38 and the integration guide: an invite anchored below a removal, whenever made.
   - 073-G2: the integration guide (index records by parsed values).
   - 073-G3: the comment in `recovery.ts:175` (split layouts: the receiving context's anchor isn't replaced; clear it and transfer again, D-54).
@@ -75,29 +80,33 @@ Review 073 (`adversarial`, three fresh-context reviewers) found:
 
 One commit each.
 
-1. **Spec.** §5.7 (re-read, adoption), §5.9 and §6.4 (roots), SP-09 and SP-26 Limits, TH-38 (D, F), the integration guide, `using.md`. Then `npm run check:spec`.
+1. **Spec.** §5.7 and §5.11 (credential comparison, late listing, adoption), SP-09 and SP-26 Limits, TH-38 (D, E, F), the integration guide, `using.md`. Then `npm run check:spec`.
 2. **073-A** and the harness rule.
-3. **073-C and B** in `rotateAccount`.
-4. **073-E and G1.**
+3. **073-C and B** in `rotateAccount` and the two vault methods.
+4. **073-G1** and G3's comment.
 
 ## Tests
 
-- **073-A:** `server-view.test.ts`: review 073's case (a part under zeros, `close()` inside the fetcher) gives a closed error, never the planted plaintext. The harness passes with the stricter rule.
-- **073-C**, a new `test/security/account-rotation.test.ts` case, with a store that holds the rotation's commit:
-  - a phone's `confirmRecoveryPhrase` meanwhile makes the laptop's rotation `WRONG_CREDENTIAL`, and the new phrase stays;
-  - a `createTeam` meanwhile is re-wrapped at a + 1;
-  - a proven `rekey` meanwhile keeps its wrap;
-  - two changes are `STALE_VERSION`, with nothing written.
-- **073-B:** a store that keeps the batch and throws: `secureAccount` re-keys every team and reports them; a batch it didn't keep still throws `STORE_ERROR`.
-- **073-E:** review 073 D's window (floor 1, local anchor 4, a forked v4′): `rekey` on the remover's device fails `TRUST_FAILURE` instead of writing the fork into the floor.
-- **073-G1:** each reader gives `MALFORMED_RECORD` for a bad id.
-- **Mutations, each restored, each caught:** `part()`'s copy; the re-read; the adoption's recovery-wrap check (adopting without it accepts a version the server moved alone); the local anchor root.
+- **073-A:** review 073's case (a part under zeros, `close()` inside the fetcher) never yields the planted plaintext, and a real part read started before `close()` completes. The harness passes with the stricter rule.
+- **073-C**, in `test/security/account-rotation.test.ts`, with a store that holds the rotation's commit:
+  - a phone's `confirmRecoveryPhrase` meanwhile makes the laptop's rotation `STALE_VERSION`; the new phrase stays, and the retry with the old phrase is `WRONG_CREDENTIAL`;
+  - a phone's `changePin` meanwhile is `STALE_VERSION`;
+  - a `createTeam` or a proven `rekey` before the late listing is re-wrapped at a + 1;
+  - one PIN evaluation per rotation, counted on the fake OPRF server;
+  - a device wrap written meanwhile changes nothing.
+- **073-B:** a store that keeps the batch and throws: `secureAccount` re-keys every team and reports them; one that drops it still throws `STORE_ERROR`; another key's switch to a + 1 still throws.
+- **073-G1:** each call gives `MALFORMED_RECORD` for a bad id, and the store isn't called.
+- **Mutations, each restored, each caught:**
+  1. `part()`'s copy;
+  2. the credential comparison;
+  3. the late listing (moved back to the start: the `createTeam` case fails);
+  4. the adoption's recovery-wrap check (without it, a version the server moved alone is adopted).
 
 ## Reviews
 
-- **Design review:** the workflow requires one, because §5.7, §5.9 and §6.4 change. Review 074, `design`, with a fresh-context reviewer, before execution.
+- **Design review:** [074](../reviews/074-design-review-073-fixes.md). The revision follows its revised design.
 - **Change review:** review 075, after execution.
-- **Then** an `adversarial` review. Clean since 069: none (review 073 reset it).
+- **Then** an `adversarial` review. Clean since 073: none.
 
 ## Execution notes
 
