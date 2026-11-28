@@ -1,6 +1,6 @@
 # Plan 042: review 076's fixes
 
-Status: draft (2026-11-28), revised after [review 077](../reviews/077-design-review-076-fixes.md) (`design`, fresh-context reviewer); awaiting approval of the revision.
+Status: executed (2026-11-28). Revised after [review 077](../reviews/077-design-review-076-fixes.md) (`design`, fresh-context reviewer); the user approved the revision.
 
 ## Context
 
@@ -112,4 +112,37 @@ One commit each.
 
 ## Execution notes
 
-(none yet)
+- **Step 1** (`caf5343`):
+  - §6.6 step 6 (the write floor), §7.1 step 4 (the draft bound to its id), §5.9 (sessions open after `leaveTeam`);
+  - SP-07's Limit;
+  - `using.md`: the draft rule, writes after a failed rotation, `secureAccount`'s retry, credential retries, the overtaken unlock, a garbled recovery wrap, `close()` keeping member keys, `leaveTeam`;
+  - the integration guide;
+  - two retired phrases added to `scripts/retired-terms.json`. Their missing `allow` field crashed `check:spec`; it was added in the same, amended commit.
+- **Step 2** (`3dbab4e`):
+  - the seal callback gets a `sent()` hook, which the item seal calls right before its commit; the draft keeps `#boundId`;
+  - `#next` and a seal under another id throw;
+  - submission drafts never call `sent()`;
+  - tests in `member-removal.test.ts` (a lost reply, and `STALE_VERSION` after storing), and a seal refused by `checkId` leaving the draft open.
+- **Step 3** (`f23802e`):
+  - `setWriteFloor` in the session internals, called by `#rotate` before `commitTeam`;
+  - `#catchUp` reloads below the floor and refuses, except for a rotation (`catchUp({ rotation: true })`).
+  - **Deviation:** as first written, the floor also refused the owner's retry of the failed rotation, which would have left a session stuck forever after an honest failure. Rotations are exempt, and §6.6 step 6 says so.
+  - Four tests: three triggers with the server hiding n+1, then serving it, and a rotation never stored, then retried.
+- **Step 4** (`cff950f`):
+  - **The vault's version rule:** `#open` refuses below the device's accepted version or the held one (`STALE_VERSION`), and `#replace` adopts over an older held version.
+    - **Deviation:** the first version read the accepted version after the lock check, an await that let a `lock()` through. The key-lifetime harness caught it; the read now comes first.
+  - **The read-only second look in `#teamKey`.**
+    - **Deviation:** the race test only reproduced once each trial followed a rotation, and then it failed with the fix in place. The root cause was a read's `#chainFrom` writing its stale extension over a reload's newer chain, leaving the session's chain below its own access (a `TypeError` in `openPreviousKey`). Now `#chainFrom` keeps its chain only if no reload replaced it, and `#teamKey` uses the chain it extended and fails closed when its starting key was forgotten.
+  - **The wipes:** `exportBundles` (in `finally`), and the receiver's signing seeds.
+  - **`close()`'s doc comment.**
+  - **Tests:** both vault orderings (`account-rotation.test.ts`), the reload race at 60 depths (`key-lifetime.test.ts`), and the wipes (`key-transfer.test.ts`).
+- **Mutations, each restored, each caught:**
+  1. the draft's binding;
+  2. the write floor;
+  3. `#open`'s version rule;
+  4. `#replace`'s rule;
+  5. the chain guard in `#chainFrom`;
+  6. the read retry.
+  - **Not run:** the second look extended to writes (plan mutation 4). By the code, writes fail closed when their starting key was forgotten.
+- **Checks:** `check:spec`, typecheck, `npm test` (913), `test:fuzz` (29), `test:browser` (12), `build` and `test:package` pass.
+- **Change review:** 078, next.
