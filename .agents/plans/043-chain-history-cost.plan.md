@@ -1,6 +1,6 @@
 # Plan 043: the cost of the team's chain history
 
-Status: draft (2026-11-28), revised after [review 079](../reviews/079-design-chain-history-cost.md) (`design`, fresh-context reviewer); awaiting approval of the revision.
+Status: executed (2026-11-28). Revised after [review 079](../reviews/079-design-chain-history-cost.md) (`design`, fresh-context reviewer); the user approved the revision.
 
 ## Context
 
@@ -106,4 +106,32 @@ One commit each.
 
 ## Execution notes
 
-(none yet)
+- **Step 1** (`6e2925b`): §5.8 step 4 (the session's floor), §6.2 (records kept across reloads), §12 (`toVersion`), the integration guide's query contract, `scope.md`'s "Size limits in v1", `using.md`.
+- **Step 2** (`dd4f4cb`):
+  - `#keepOlder` in `#verify`: kept records go through `extendChain`, only when the hash at the new chain's first version equals the session's; otherwise nothing is kept, without a failure, which a repair needs;
+  - `raiseRoots`, a session internal: the vault's `openSession` calls it with the tip after `maintainBundles`. It accepts only a version this session verified;
+  - `test/support/meter.ts`; `test/security/chain-history.test.ts`.
+  - **Deviation:** the plan asked for an assertion when the hashes differ. A repair in another context can replace the roots, so "keep nothing" replaced the assertion. Removing the equality isn't caught by a test, because `extendChain` re-checks every link and then fails closed with `chain_conflict`: the equality only keeps a repair from becoming a false failure.
+- **Step 3** (`ce92fad`):
+  - `RecordQuery.toVersion` (inclusive); `fetchVersions` keeps only the asked range, and `chainFrom` asks for `[v, first - 1]`;
+  - `MemoryRecordStore` honours both bounds;
+  - `#recipients` reads the team's keys once (`#allKeys`), after `#rotate`'s catch-up, and computes `#heldVersions` at most once; `#publishedKeys` was deleted.
+  - **Tests updated:** three in `key-substitution.test.ts` and two in `reconcile.test.ts` swapped records in the per-account listing, which rotations no longer make. They now act on the rotation's team-wide listing.
+  - **Deviation:** the plan's "a store returning more (… duplicates)" case. Two records for one version inside the range are the server's equivocation and stay `chain_conflict`. "More" means records outside the range, which the tests cover (the whole chain; no upper bound).
+  - The plan's package test of a store built from the guide wasn't added: the shipped kit's store honours `toVersion`, and the security tests cover a store that ignores it.
+- **Step 4** (`7d8557e`): `test/bench/chain-history.bench.test.ts`, `npm run bench`, a `bench` project in `vitest.config.ts`, and a row in `AGENTS.md`'s commands. It asserts the shapes `scope.md` states and writes the figures to the OS temp directory.
+  - At 10 members × 200 versions (chain 755 KiB):
+    - the first overview: 756 KiB;
+    - the overview after a rotation: 4 KiB, down from 763 KiB;
+    - a rotation: 16 KiB in 4 calls, down from 13 calls at 10 members and 53 at 50;
+    - an old item in the same session: 0 KiB;
+    - opening at the floor: 9 KiB.
+  - At 30 × 100 (chain 1,008 KiB): first overview 1,011 KiB, after a rotation 12 KiB, rotation 45 KiB in 4 calls.
+- **Mutations, each restored, each caught:**
+  1. `#keepOlder` off;
+  2. `raiseRoots` off;
+  3. the range filter off;
+  4. the rotation's listing reused from the overview (memoized `#allKeys`: 4 tests fail).
+  - **Not caught, by design:** the hash equality in `#keepOlder` (see step 2's deviation).
+- **Checks:** `check:spec`, typecheck, `npm test` (920), `test:fuzz` (29), `test:browser` (12), `build` and `test:package` pass; `npm run bench` passes.
+- **Change review:** 080, next.
