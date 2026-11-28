@@ -13,7 +13,7 @@ docker build --platform linux/amd64 -t crypto-convoy-tamarin:1.12.0 formal
 npm run check:formal
 ```
 
-`check:formal` runs each model in batch, compares every lemma's result with `expected.json`, and runs each mutation, which must break the lemma it names. A model may run several times with preprocessor flags (`chain.spthy` with `DEPTH3`). About 17 minutes in the container (2026-11-28, an Intel Mac): the transfer 6 s, the chain about 3 minutes (most of it the attack searches), `MUT_REUSE` about 13 minutes, the other mutations seconds each. Existence lemmas are searched breadth-first (`--stop-on-trace=BFS`): depth-first, the search can follow the chain forever. With neither Tamarin nor the image it skips with a note. To step through a proof or an attack trace: `tamarin-prover interactive formal/` (or `docker run --rm -p 3001:3001 -v "$PWD/formal:/formal" --entrypoint tamarin-prover crypto-convoy-tamarin:1.12.0 interactive --interface='*4' .`), then open http://127.0.0.1:3001.
+`check:formal` runs each model in batch, compares every lemma's result with `expected.json`, and runs each mutation, which must break the lemma it names. A model may run several times with preprocessor flags (`chain.spthy` with `DEPTH3`). About 8 minutes in the container (2026-11-28, an Intel Mac, six models): the chain about 3 minutes (most of it the attack searches), the invite and own-rekey models under a minute each, the mutations seconds each, except `MUT_REUSE`, whose search varied from 91 s to 13 minutes between two runs. Existence lemmas are searched breadth-first (`--stop-on-trace=BFS`): depth-first, the search can follow the chain forever. With neither Tamarin nor the image it skips with a note. To step through a proof or an attack trace: `tamarin-prover interactive formal/` (or `docker run --rm -p 3001:3001 -v "$PWD/formal:/formal" --entrypoint tamarin-prover crypto-convoy-tamarin:1.12.0 interactive --interface='*4' .`), then open http://127.0.0.1:3001.
 
 ## How a model is trusted
 
@@ -110,7 +110,7 @@ Abstractions:
 - One anchor per member, the version it holds; floors and the vault's anchor are not modelled (local state over the same chain check), so review 041 A's planted floor is out of this model.
 - Secrecy is proven for chains of three versions (`DEPTH3`): with unbounded rotations, the proof follows the previous-key links without end. Teams, accounts and sessions stay unbounded. The structural lemmas hold on the unbounded chain.
 
-Not covered: D-68's owner side (keys approved because an invite key the ticket vouched for signed them, bound invites; review 081 A), and the write floor and catch-ups of plans 033 to 043. Not covered either: rollback and roots. The model checks the join from an invite anchor, not SP-07's refusal of a chain without the anchor, nor the floor and the vault's anchor as roots (D-50, D-54, D-66), nor 041-A's planted floor. They are local checks over the same chain; the external audit's brief names them.
+Not covered: the write floor and catch-ups of plans 033 to 043. Not covered either: rollback and roots. The model checks the join from an invite anchor, not SP-07's refusal of a chain without the anchor, nor the floor and the vault's anchor as roots (D-50, D-54, D-66), nor 041-A's planted floor. They are local checks over the same chain; the external audit's brief names them.
 
 Results (Tamarin 1.12.0, 2026-10-31; re-run 2026-11-28, review 081): every lemma as expected, each mutation breaks only its lemma.
 
@@ -143,7 +143,7 @@ Abstractions:
 - Signatures are ideal: recovery signatures live in a store that only the user, with the phrase, and the attacker, with a key it knows, write. Team and account names are public.
 - Held keys are pinned by the roster (keys hash), so the attacker can't choose them; a human approves only keys the user made (AS-06).
 - The vault's stored recovery key is a store of every key written: the real one, and any an account-key holder writes; the vault may read any of them, as a server replaying an earlier recovery wrap makes it (§4.1).
-- Owners' own re-keys (D-47), approved by holding the keys, and a phrase replaced with the PIN alone, are not modelled.
+- Owners' own re-keys (D-47), approved by holding the keys, are in `own-rekey.spthy`; a phrase replaced with the PIN alone is not modelled.
 
 Not covered: freshness. The version number orders re-keys, and `reconcile` approves only keys newer than those held (§6.9, `proofOf`). The model leaves the version out and approves any proven record, an earlier one included, which is safe for its lemmas, but none of them states that an earlier proven record, whose private keys a device thief may have copied, is never approved again.
 
@@ -153,6 +153,57 @@ What it shows:
 
 - A session thief who publishes any keys under the account gets none approved: the proof is checked against the key the *held* keys carry, never the one the new keys carry (`MUT_CHECK_CARRIED` is exactly the attack it stops).
 - The only routes to an automatic approval the user didn't make are the two the threat model accepts: a leaked phrase (TH-41) and keys made without the phrase after the stored key was rewritten (TH-12). Re-keying with the phrase ends the second, since proven keys carry the typed phrase's key (D-56).
+
+### `invite.spthy`: the invite proof, the owner's side (§3.5, §4.2, §6.4, §6.9, D-68; plan 044)
+
+Roles: an owner, who draws an invite seed and signs a ticket over the invite public key, bound to the team and, for a bound invite (review 052 B), to the invitee's account; the owner's delivery of the link, outside the server; a joiner, who publishes its member keys signed by the invite key; the owner's client, which reads served keys as invite-proven.
+
+| Lemma | Property | Expected |
+| --- | --- | --- |
+| `executable` | an owner-delivered invite yields keys read as proven | trace found |
+| `proven_keys_come_from_the_link` | SP-24, review 047 B: keys read as invite-proven for an account were made by that account with the invite, unless the owner key was stolen or the link reached the attacker; the server alone substitutes no joiner's keys | verified |
+| `bound_invite_proves_only_its_account` | review 052 B: a bound invite's proof counts only for its invitee, even once the link leaked | verified |
+| `attack_TH43_link_holder` | TH-43, accepted: someone holding an unbound link proves keys of its own | trace found |
+| `attack_TH04_server_delivered` | TH-04, accepted: a link the server delivered lets it prove keys of its own for the joiner's account | trace found |
+
+Mutations: `MUT_NO_TICKET_CHECK` (the proof reads without the ticket) breaks `proven_keys_come_from_the_link`; `MUT_UNBOUND_READ` (a bound ticket counts for any account) breaks `bound_invite_proves_only_its_account`.
+
+Abstractions:
+
+- Ideal signatures. One owner per team, never replaced: an invite stops proving once its owner re-keys or leaves (D-68), which needs owner changes, not modelled.
+- The joiner's check of the chain from the link's anchor is `chain.spthy`'s (`anchored_join_holds_the_real_version`), not repeated.
+- The server is the attacker: it publishes any member keys under any account. It reads a link only through `Deliver_by_server` (TH-04) or `Link_kept` (TH-43); `Deliver_by_owner_*` is the integration's authentic, secret delivery.
+- The bound check is a restriction on what the owner's client reads (`BoundTicket`), as the code's comparison of the ticket's invitee with the account.
+
+Results (Tamarin 1.12.0, 2026-11-28): every lemma as expected in 37 s; each mutation breaks its lemma in about 4 s.
+
+What it shows: D-68's owner side holds as designed. Keys an owner reads as invite-proven come from the link, so the server alone can't substitute a joiner's keys (047 B), and a bound invite can't prove another account's keys even when its link leaked. The only gains left are the accepted ones: a leaked unbound link (TH-43), and a link the server delivered (TH-04).
+
+### `own-rekey.spthy`: owners' own re-keys (§6.8, §6.9, D-47; plan 044)
+
+`recovery.spthy`'s abstraction of the recovery proof, with key versions, the vault's newest bundle, a device thief copying bundles, and the owner's own `reconcile`. It is a separate model: versions need the held keys as a linear fact, which `recovery.spthy`'s lemmas and search don't.
+
+| Lemma | Property | Expected |
+| --- | --- | --- |
+| `phrase_key_secret`, `held_keys_carry_the_phrase_key` | helpers, as in `recovery.spthy`, over versioned keys | verified |
+| `executable` | an owner's own re-key with the phrase is approved by its own `reconcile` | trace found |
+| `own_approval_needs_the_vault_and_the_phrase` | D-47, SP-23: keys an owner's own `reconcile` approves were made by its vault with the phrase, unless the phrase leaked or the stored recovery key was rewritten | verified |
+| `own_approval_only_the_newest_bundle` | review 061 A: an owner's own approval never counts a bundle its vault had already replaced | verified |
+| `attack_065A_pending_copy` | TH-13, review 065 A, accepted: a proven re-key copied while it was the vault's newest is approved by another owner's `reconcile` after the vault replaced it, the newer keys hidden | trace found |
+
+Mutations: `MUT_OWN_NO_PROOF` (the owner's own approval skips the proof, as before review 063 A) breaks `own_approval_needs_the_vault_and_the_phrase`; `MUT_OWN_ANY_BUNDLE` (any bundle the vault ever held counts, as before review 061 A) breaks `own_approval_only_the_newest_bundle`.
+
+Abstractions:
+
+- **Versions:** bounded at three (1, 2, 3), as `chain.spthy`'s DEPTH3. Unbounded, the search follows the vault's history without end: every lemma timed out, the trivial `phrase_key_secret` included. "Newer" is a table of those versions.
+- **The vault's bundles:** every bundle the vault made is a persistent record that a device thief may copy. "The newest" is a restriction on the vault's own history (`NewestBundle`), as the code compares the session's newest bundle. A rule that consumed and re-produced the vault's newest unchanged made the search loop.
+- **The server:** it serves any subset of the published keys, so it can hide the newest (TH-13).
+
+**Not proven: freshness** (review 042 D). That once keys of a version are approved, keys of an earlier version are never approved again: every approval requires keys newer than the keys held (restriction `Newer`), but proving that the keys held at an approval are the latest approved needs an induction over the linear chain of held keys. That induction didn't terminate within minutes in two formulations, with versions bounded at three. The lemma is stated in the model's comments, not run; the audit brief lists it.
+
+Results (Tamarin 1.12.0, 2026-11-28): every lemma as expected in 39 s; the mutations break their lemmas in 1 s and 29 s.
+
+What it shows: D-47 holds as designed. An owner's own approval needs both its vault's newest bundle and the phrase's proof, and each check is needed (the two mutations are reviews 063 A and 061 A). The accepted 065 A gain, a pending copy approved by another owner when the server hides the newer keys, appears as a trace.
 
 ## Not modelled
 

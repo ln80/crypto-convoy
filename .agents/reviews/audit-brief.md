@@ -71,7 +71,7 @@ What the protocol leaves to the integration (`docs/scope.md`, the integration gu
 
 ### 10. Limits of the formal models
 
-Review 081 re-ran every model (2026-11-28, all as expected) and listed what changed since plan 027 without a model: D-68's owner side (the invite proof, bound invites), owners' own re-keys (D-47) with the freshness gap of review 042 D, and the account rotation of §5.7 with plan 041's snapshot and adoption.
+Review 081 re-ran every model (2026-11-28, all as expected) and listed what changed since plan 027 without a model. Plan 044 modelled two: D-68's owner side (`invite.spthy`: invite-proven keys come from the link, bound invites prove only their account) and owners' own re-keys (`own-rekey.spthy`: D-47 needs the vault's newest bundle and the phrase), each check guarded by a mutation. Left: freshness (review 042 D) is stated but not proven: the induction over held keys didn't terminate; `own-rekey.spthy` bounds versions at three; and the account rotation of §5.7 has no model.
 
 From `formal/README.md` and review 042: several owners per version (TH-38 without a stolen key), owner signing key replacement, owners as readers, team key secrecy beyond three versions, the `member-keys` check of a transfer, and owners' own re-keys (D-47). An auditor with Tamarin experience could extend the chain model; the models also rest on Tamarin's soundness and on the symbolic, ideal-primitive view.
 

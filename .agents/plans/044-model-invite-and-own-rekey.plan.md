@@ -1,6 +1,6 @@
 # Plan 044: model D-68's invite proof and owners' own re-keys
 
-Status: draft (2026-11-28), awaiting approval.
+Status: executed (2026-11-28).
 
 ## Context
 
@@ -97,4 +97,18 @@ One commit each.
 
 ## Execution notes
 
-(none yet)
+- **Step 1** (`722c1fd`): `formal/invite.spthy` as designed.
+  - All five lemmas as expected in 37 s; `MUT_NO_TICKET_CHECK` and `MUT_UNBOUND_READ` each break their lemma in about 4 s.
+  - The bound check is a restriction on what the owner's client reads (`BoundTicket`), so `bound_invite_proves_only_its_account` follows from it in 4 steps; the mutation shows it is the check doing the work.
+- **Step 2** (`28288fe`).
+  - **Deviation:** a new model, `formal/own-rekey.spthy`, instead of extending `recovery.spthy`. Versions need the held keys as a linear fact, which would have changed `recovery.spthy`'s proven lemmas and search; `recovery.spthy` is untouched.
+  - **First version:** every lemma but `executable` timed out (150 s each), even `phrase_key_secret`. Two causes, fixed in turn:
+    1. **Identity loops on the vault's newest bundle:** `Copy_bundle` and `Own_reconcile_approves` consumed and re-produced it unchanged. The bundles are now a persistent record, and "the newest" is the restriction `NewestBundle` on the vault's history.
+    2. **The unbounded version chain:** versions are now bounded at three, as `chain.spthy`'s DEPTH3.
+  - **Freshness** (`no_earlier_proof_approved_again`, review 042 D) still didn't terminate, in two formulations: over approvals, then over the held versions with induction. It is stated in a comment, not run, and the README and the audit brief say so. Its mutation `MUT_NO_VERSION_CHECK` went with it.
+  - **Added:** `MUT_OWN_NO_PROOF` (the own approval without the proof, as before review 063 A), for the main lemma.
+  - **Result:** six lemmas as expected in 39 s; `MUT_OWN_NO_PROOF` breaks `own_approval_needs_the_vault_and_the_phrase` in 1 s, `MUT_OWN_ANY_BUNDLE` breaks `own_approval_only_the_newest_bundle` in 29 s.
+- **Full `npm run check:formal`** (2026-11-28): six models, every lemma as expected, every mutation caught, about 7.5 minutes. `MUT_REUSE` took 91 s against 794 s in review 081's run.
+- **Step 3:** the README's sections for both models, with their abstractions and results; the run time; `recovery.spthy`'s pointer to `own-rekey.spthy`; the audit brief's area 10; the ledger.
+- **No lemma was falsified unexpectedly:** no protocol finding.
+- **Change review:** 082, next.
