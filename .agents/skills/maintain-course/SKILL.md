@@ -65,21 +65,28 @@ Mermaid only. No colors, no `style`, no `classDef`. One screen. A box is a key, 
 
 No diagram for a length check, a label, or a single MAC.
 
+## Record shapes
+
+`learning/course/record-shapes.md` is the field-by-field reading page: one TypeScript sketch per current record, so two records that share a name can be told apart. It is a tool beside the cheat sheet, not a lesson, and it draws no retired record.
+
+A lesson that introduces a record may show the fields that lesson is about under `## Shape`, after the diagram (after the technique, when the lesson has no diagram) and before the code. The line above the fence names the protocol section and calls it a reading sketch. The fence does not cite a file: a `ts` fence with a path is a source quote and must exist at those lines. The sketch and the shapes page name the same fields; a spec change updates both, and the lesson links to the page for the rest of the record.
+
 ## Stale terms
 
 These names are not in v1. A lesson may use them only in `22-not-shipped`, or under a "No longer used" callout, and either one states the decision status:
 
 - a `grant` record, `grantOp`, holding a version by a grant
-- `invite` record, `inviteMac`, `createInvite`, a join secret, `autoApproveInvites`
-- a continuity signature, proof kind `continuity` or `invite`
+- `invite` record, `inviteMac`, a join secret, `autoApproveInvites` (an invite is a link value since D-68, never a record)
+- a continuity signature, proof kind `continuity`
 - the `team-state` record, `teamStateKey`, a compare-and-set write on `revision`, the reasons `state_conflict` and `state_unreadable`, a bundle without a floor (retired by D-66)
 
-Current rules the course must match: D-37 (roster only; every access change is a rotation), D-32 deferred (an invite link is an anchor), D-38 (proof is `recovery` or `none`), D-39 (a wrap replacement is `replace`; the previous live record is archived), D-66 (every bundle holds a floor; a team's roots are the floor, the local anchor and the vault's anchor).
+Current rules the course must match: D-37 (roster only; every access change is a rotation), D-68 (an invite carries an anchor, a seed and an owner-signed ticket; superseded D-32), D-38 with D-68 (proof is `recovery`, `invite` for a first join, or `none`), D-39 (a wrap replacement is `replace`; the previous live record is archived), D-66 (every bundle holds a floor; a team's roots are the floor, the local anchor and the vault's anchor).
 
 ## Done when
 
 - Chapter indexes, footers and answer headings match the lessons; `build-flashcards.py` passes.
 - The exercises pass with their answers filled in, and fail with the blanks.
+- A Shape sketch and `record-shapes.md` name the fields the protocol gives that record, and the page lists every current record.
 - `changes.md` has an entry for this update; the cheat sheet names every current error code and key.
 - Every §12 operation is named in one lesson.
 - A cited `D-` / `SP-` / `§` exists in `docs/`.
