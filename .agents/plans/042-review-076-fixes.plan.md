@@ -1,6 +1,6 @@
 # Plan 042: review 076's fixes
 
-Status: draft (2026-11-28), awaiting approval.
+Status: draft (2026-11-28), revised after [review 077](../reviews/077-design-review-076-fixes.md) (`design`, fresh-context reviewer); awaiting approval of the revision.
 
 ## Context
 
@@ -18,89 +18,95 @@ Review 076 (`adversarial`, three fresh-context reviewers) found no one-actor att
   5. member keys kept after `close()`, an export or a transfer;
   6. accepted.
 
+## Review 077's changes
+
+The draft would have missed its own scenarios:
+- the draft froze only on `STORE_ERROR`, and the server answers `STALE_VERSION` after storing (077-A);
+- the stale flag gave nothing against the server, and broke reads (077-B);
+- the second look in `#teamKey` let a write land below a verified version (077-C);
+- two wipes zeroed buffers other code holds (077-D);
+- `#replace` covered one ordering of two (077-E).
+
+The revision follows review 077's design.
+
 ## Gate
 
 | Change | Class | Delta | Product cost |
 | --- | --- | --- | --- |
-| 076-A: after a seal that failed with `STORE_ERROR`, the draft takes no new part or reference, and seals again only under the same id | Small | One state, two checks (§7.1 step 4) | Integrators: a retry under another id needs a new draft (parts uploaded again) |
-| 076-B: a rotation that fails after its commit was sent marks the session stale: its keys are forgotten, and the next call reloads first | Small | One flag, one catch (§6.6 step 6) | None |
-| 076-D: a rotation's version replaces an older version a concurrent unlock installed | Small (availability) | One comparison in `#replace` | None |
-| 076-E4: `#teamKey` looks again once after a concurrent reload | Small (availability) | One retry, no evaluation | None |
-| 076-E5: `close()` wipes the bundles' secret keys; an export and a receiver wipe their copies | Small (hardening) | — | None |
-| 076-C, E1, E2, E3: text | Free | — | Integrators: three sentences in `using.md` and the integration guide |
+| 076-A: a draft is bound to the id of its first seal that reached the store, whatever came back; it then takes no new part, and seals only under that id | Small | One id per draft (§7.1 step 4); deletes `using.md`'s check-before-another-id duty | Integrators: an id collision, or any failed seal, means a new draft for another id |
+| 076-B: a write floor in memory: `#rotate` sets it to n+1 before sending; a write or rotation below it reloads, then refuses with `STALE_VERSION` | Small | One number per session (§6.6 step 6, SP-07 Limit) | Users: after a failed rotation, writes wait until the rotation is retried or the chain reaches n+1 |
+| 076-D: the vault's account changes only to a version at or above the one it holds, never below the device's accepted one | Small (availability) | One rule in `#open` and `#replace`, replacing an identity check | An unlock that a rotation overtook: `STALE_VERSION`, unlock again |
+| 076-E4: `#teamKey` looks again once after a concurrent reload, for reads only | Small (availability) | One retry on read paths | None |
+| 076-E5: `exportBundles` wipes its opened bundles in `finally`; the receiver wipes the transfer's signing seeds | Small (hardening) | Two wipes | None |
+| 076-C, E1, E2, E3, and `close()` keeping member keys: text | Free | — | Integrators: sentences in `using.md` and the integration guide |
 
-- **Users:** no new failure, besides the draft refusing another id after a failed seal.
+- **API:** not breaking. The draft's refusal is a plain `Error`, like a sealed or discarded draft's.
 - **Reach:** none.
-- **API:** not breaking. The draft's new refusal is a plain `Error`, like a sealed or discarded draft's.
 
 ## Design
 
 - **076-A** (`src/content/draft.ts`, §7.1 step 4):
-  - A seal that fails with `STORE_ERROR`, the one outcome where the record may be stored, sets `#failedId` to the id it tried.
-  - From then on, `#next` (parts, streams) and `partRef` throw "the draft's seal failed: seal it again under the same id, or discard it".
-  - `seal` under another id throws the same error.
-  - `seal` under the same id goes ahead. If the first try was stored, the retry is `STALE_VERSION` (the id is taken by it): no new content under its key either way.
-  - Other failures (`STALE_VERSION` after the draft's own retry, `NOT_GRANTED`, `MALFORMED_RECORD`, a closed session) leave the draft as today: nothing was stored.
-  - A submission draft seals locally and closes, so it is unchanged.
-  - `using.md`'s review 065 D paragraph is replaced: open the first id, retry under it, or `discard()` and start a new draft.
-- **076-B** (`src/team/owner.ts` `#rotate`, `src/team/session.ts`, §6.6 step 6):
-  - If `commitTeam` throws anything but `STALE_VERSION` (a refusal: nothing stored), or `core.reload()` throws, `#rotate` calls `core.markStale()` before rethrowing.
-  - `markStale` forgets the team keys (`#forgetKeys`) and sets `#stale`.
-  - `#catchUp` reloads when `#stale` is set, as when the local anchor is ahead, and clears it after a load that ends `ready` or `unverified`.
-  - The next write or rotation then stands on n+1, catches up and refuses (`STALE_VERSION` in `#rotate`, as today), or fails: it never seals under teamKey_n while the session is stale.
-  - §6.6 step 6 adds the case.
-- **076-D** (`src/account/vault.ts` `#replace`): when the vault doesn't hold the account the rotation started from, but holds an older version of this account (an unlock that read the version before the switch), it takes the rotation's version and wipes the older one unless a call holds it.
-  - A locked vault stays locked (review 069 A).
-  - A newer version (another device rotated after) is kept.
-- **076-E4** (`session.ts` `#teamKey`): when the key is missing after the await, and the session's own access changed meanwhile (a reload), look once more from the new access before `DECRYPTION_FAILED`. After `close()` it is still `DECRYPTION_FAILED`, as `using.md` says.
+  - The draft's first `seal(id)` that reaches the store (past `checkId`, `NOT_GRANTED` and the closed check) sets `#boundId`, before the commit is sent.
+  - After a failure with `#boundId` set:
+    - `#next` (parts and streams) throws "the draft's seal failed: seal it again under the same id, or discard it";
+    - `seal` under another id throws the same.
+  - `seal(#boundId)` goes ahead; a stored first try makes it `STALE_VERSION`, and the integration opens the item or discards the draft.
+  - `partRef` stays open: a reference adds no content under the key.
+  - The draft's own retry after the team version moved (same id, same key at n+1) is unchanged.
+  - Submission drafts are unchanged.
+  - `using.md`'s review 065 D paragraph is replaced by this rule.
+- **076-B** (`src/team/owner.ts`, `src/team/session.ts`, §6.6 step 6):
+  - `#rotate` sets `core.writeFloor(written)` before `commitTeam`, whatever happens next.
+  - `#atCurrentVersion` and `#rotate`'s start, when `currentVersion < floor`, reload (`#load`). If the session is still below the floor, `STALE_VERSION`, nothing sent.
+  - Reads are unaffected, and no key is forgotten.
+  - A session opened again starts with no floor: SP-07's Limit says so (the local anchor moves only along a verified chain).
+- **076-D** (`src/account/vault.ts`):
+  - `#open(account, locks)`, after `acceptVersion`: if the device's accepted version (`deviceKeys.getAccountKeyVersion`) is above `account.version`, or the vault holds a higher version, wipe and throw `STALE_VERSION`.
+  - `#replace(current, next)`: if the vault is unlocked and holds a version below `next.version`, take `next` and wipe the older one unless held. `lock()` resets.
+- **076-E4** (`session.ts`): `#teamKey(version, { read })`. On a read path, a key missing after the await with `#own` changed meanwhile looks once more from the new access. Writes keep `DECRYPTION_FAILED`, nothing sent.
 - **076-E5:**
-  - `TeamSession.close()` wipes `#bundles`' signing and encryption secret keys, after the team keys, and the doc comment says so;
-  - `exportBundles` wipes the bundles it opened, once sealed;
-  - the receiver wipes the transfer's seeds once its key pairs are built.
-
-  Each copy is the call's own; execution checks that no other holder shares the buffers.
+  - `exportBundles` wipes `signingSeed` and `encryptionSecretKey` of the bundles it opened, in `finally` (it owns them);
+  - the receiver wipes the transfer's `signingSeed`s once the key pairs are built (`crypto_sign_seed_keypair` copies them), not the encryption secrets, which the session's pairs alias;
+  - `close()` keeps the member keys: its doc comment and `using.md` say so (best effort, D-21);
+  - a `withBundles` helper wiping every opened bundle, with `ownerSigner` handing out copies, is left for after the freeze.
 - **Text:**
-  - **076-C:** the integration guide's and `using.md`'s "if it throws after rotating, unlock again and retry each team with `rekey`" becomes "if `secureAccount` throws, lock, unlock again and run it again: a second run rotates once more and re-keys every team".
-  - **076-E1:** `using.md`: after `STORE_ERROR` from `changePin` or `confirmRecoveryPhrase`, try the new credential first; it may be in place.
-  - **076-E2:** `using.md`, `recovery-key-mismatch`: if `secureAccount` with the real phrase is `WRONG_CREDENTIAL`, set up recovery again with the PIN (`beginRecoverySetup`, `confirmRecoveryPhrase(…, { currentPin })`), or ask support.
-  - **076-E3:** §5.9 and `using.md`: sessions and receivers opened before `leaveTeam` keep working until closed, and until an owner rotates the account out: close them.
+  - **076-C:** "if `secureAccount` throws, lock, unlock again and run it again".
+  - **076-E1:** after `STORE_ERROR` from `changePin` or `confirmRecoveryPhrase`, try the new credential first.
+  - **076-E2:** `recovery-key-mismatch` with `secureAccount` refused: set up recovery again with the PIN, or ask support.
+  - **076-E3:** §5.9 and `using.md`: close a team's sessions and receivers after `leaveTeam`.
+  - **076-D:** `using.md`: an unlock that a rotation overtook is `STALE_VERSION`; unlock again.
 
 ## Steps
 
 One commit each.
 
-1. **Text and spec:** §5.9, §6.6 step 6, §7.1 step 4, `using.md`, the integration guide. Then `npm run check:spec`.
+1. **Text and spec:** §5.9, §6.6 step 6, §7.1 step 4, SP-07 Limit, `using.md`, the integration guide. Then `npm run check:spec`.
 2. **076-A.**
 3. **076-B.**
 4. **076-D, E4, E5.**
 
 ## Tests
 
-- **076-A**, review 076's case in `test/security/`:
-  1. a stored seal whose reply is lost; `openItem` served null;
-  2. `remove(["bob"])`;
-  3. the draft refuses a new part and another id; the same id gives `STALE_VERSION`;
-  4. bob's key opens nothing new.
-
-  A refused seal (`STALE_VERSION`) still lets the draft seal under another id.
-- **076-B**, both triggers, reproduced:
-  - a reload listing failure after the commit;
-  - a dropped reply.
-
-  After `STORE_ERROR`, the next seal is at n+1, or fails; never at n. A refused rotation (`STALE_VERSION` from the store) doesn't mark the session stale.
-- **076-D:** an unlock ending during `secureAccount` leaves the vault at the new version, with its teams `ready`; a lock meanwhile still leaves it locked.
-- **076-E4:** review 076's reload race, 120 trials: no `DECRYPTION_FAILED` for a valid item.
-- **076-E5:** after `close()`, the session's bundle secrets are zeros; an export's and a receiver's opened copies are wiped (spied `wipe`).
+- **076-A:**
+  - review 076's case with a lost reply;
+  - review 077's case with `STALE_VERSION` after storing: the draft refuses new parts and another id, and bob's key opens nothing new;
+  - a seal refused by `checkId` or `NOT_GRANTED` leaves the draft open.
+- **076-B**, each trigger (a dropped reply, a reload listing failure, `StoreConflictError` after storing, a reload served up to n):
+  - the next seal is refused with nothing sent below n+1;
+  - once n+1 is served, writes go ahead;
+  - reads work throughout.
+- **076-D:** both orderings of review 076 D and review 077 E end with the vault at a + 1 or locked, never unlocked at a.
+- **076-E4:** review 076's reload race, 120 trials: no `DECRYPTION_FAILED` for a valid item. A write in the same race sends nothing below the verified version.
+- **076-E5:** an export's and a receiver's wipes (spied `wipe`). The key-lifetime harness still passes (`close()` during `remove` and `reconcile`).
 - **Mutations, each restored, each caught:**
-  1. the draft's id check;
-  2. the draft's part check;
-  3. `markStale` in `#rotate`;
-  4. `#replace`'s version comparison;
-  5. `#teamKey`'s second look.
+  1. the draft's id binding;
+  2. the write floor;
+  3. the vault's version rule in `#open`;
+  4. the read-only restriction of the second look.
 
 ## Reviews
 
-- **Design review:** the workflow asks for one, because §6.6 step 6 and §7.1 step 4 change. The changes are small and add no input, so I propose review 077 (`design`) run in this session, without a fresh-context reviewer. The skill makes the fresh reviewer mandatory for `design`, so that is the user's call.
+- **Design review:** [077](../reviews/077-design-review-076-fixes.md), with a fresh-context reviewer (the user's choice). The revision follows its design.
 - **Change review:** review 078, after execution.
 - **Then:** the formal models checked against the protocol changed since plan 027, the cheaper pre-audit steps, and the external audit.
 
