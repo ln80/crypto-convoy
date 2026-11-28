@@ -515,7 +515,7 @@ Server side (SP-08):
 
 ### 5.2 Deriving the recovery key
 
-1. Normalise the phrase as BIP-39 requires (NFKD) and check its checksum, else `WRONG_CREDENTIAL`.
+1. Normalise the phrase as BIP-39 requires (NFKD), with case and whitespace ignored as in §5.10, and check its checksum, else `WRONG_CREDENTIAL`.
 2. `seed` = BIP-39 seed (64 bytes).
 3. `recoveryKey` = keyed BLAKE2b-256(key = `seed`, message = `enc(string label("recovery-key"), accountId)`).
 4. The **recovery signing key** (D-33) is the Ed25519 key pair whose seed is keyed BLAKE2b-256(key = `seed`, message = `enc(string label("recovery-signing-key"), accountId)`). Its public half is `recoveryPublicKey`.

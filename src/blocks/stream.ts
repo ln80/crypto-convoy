@@ -61,14 +61,22 @@ export async function* streamEncryptChunks(
     size += bytes.length;
     return bytes;
   };
+  // Each chunk is a copy taken from the queue: wiped once encrypted (review 083 B).
+  const seal = (chunk: Uint8Array, final: boolean) => {
+    try {
+      return push.push(chunk, ad, final);
+    } finally {
+      suite.wipe(chunk);
+    }
+  };
   yield emit(push.header);
   const queue = new ByteQueue();
   for await (const data of source) {
     queue.push(data);
     // Only a chunk followed by more data is known not to be the last.
-    while (queue.length > streamChunk) yield emit(push.push(queue.take(streamChunk), ad, false));
+    while (queue.length > streamChunk) yield emit(seal(queue.take(streamChunk), false));
   }
-  yield emit(push.push(queue.take(queue.length), ad, true));
+  yield emit(seal(queue.take(queue.length), true));
   onComplete({ size, hash: hasher.digest() });
 }
 

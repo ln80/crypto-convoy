@@ -278,7 +278,9 @@ export const cc1: Suite = {
   },
 
   recoverySeed(phrase) {
-    const normalized = phrase.normalize("NFKD").trim().split(/\s+/).join(" ");
+    // Case and whitespace ignored, as the confirmation compares (§5.2, §5.10, review 083 A): the
+    // wordlist is lowercase, so every phrase accepted before derives the same seed.
+    const normalized = phrase.normalize("NFKD").trim().toLowerCase().split(/\s+/).join(" ");
     if (normalized.split(" ").length !== 12 || !validateMnemonic(normalized, wordlist)) {
       throw new ConvoyError("WRONG_CREDENTIAL");
     }

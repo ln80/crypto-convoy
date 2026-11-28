@@ -19,7 +19,7 @@ Ranked by what a flaw would cost and how little it was checked. Each names the r
 
 ### 1. The `cc1` suite and libsodium use (highest)
 
-Review 052 read it line by line with edge-case tests (no attack found). Left: whether `crypto_pwhash` at the 1 GiB bound can throw an allocation error in a browser's WebAssembly heap that escapes as an untyped error (D-23).
+Review 052 read it line by line with edge-case tests (no attack found); review 083 again, with `stream.ts` (a phrase's case, 083 A, fixed). Left: whether `crypto_pwhash` at the 1 GiB bound can throw an allocation error in a browser's WebAssembly heap that escapes as an untyped error (D-23).
 
 `src/suites/cc1/` (`sodium.ts`, `small-order.ts`) and `src/blocks/`: strict Ed25519 verification, the low-order point lists, the POPRF and its DLEQ proof (§5.1), sealed boxes with context (§3.2), `wrap` (§3.1), randomness, key wiping. Every review that touched it read only through its interface; none read it line by line (reviews 013, 016, 019, 022, 025 and 037 list it under "not checked"). The vectors pin outputs, not edge cases: no Wycheproof-style suite runs against it.
 
@@ -31,7 +31,7 @@ Review 073 (`adversarial`, lens on this area) fuzzed base64url, every record env
 
 ### 3. The content layer (§7)
 
-`src/content/` and `src/blocks/stream.ts`: chunked streams, drafts, items and parts, inboxes and submissions, link shares and `link-client.ts`. Unchanged since review 015; `stream.ts` and the drafts were never read line by line (reviews 006, 009, 011, 013, 015, 019, 022, 037); no formal model covers it (out of plan 027's scope). Truncation, chunk reordering, a final-chunk flag, a part moved between items, and partial plaintext on failure (rule 5) are the questions. Review 063 read the streams and drafts with throwaway tests (truncation, reordering, final chunk, moved parts: sound) and found a draft sealing twice under one or a wiped key (063 B); Review 065 found a streamed part encrypted under a wiped (zero) key after `discard()` (065 B); review 067 found writes sealed under a zero key when `close()` or a reload wipes the cached team key mid-write (067 B): key lifetimes across awaits are a question for the audit; review 069 found the same for the account key (`lock()` mid-call, 069 A) and for a part stream started before `close()` (069 B); a line-by-line read of `stream.ts` and `cc1` is still open. Since review 045: `inboxLinkKey` (D-67) reads a stored `inbox` record to show its link again; review 045 checked what the server alone can do with it, not the content layer around it.
+`src/content/` and `src/blocks/stream.ts`: chunked streams, drafts, items and parts, inboxes and submissions, link shares and `link-client.ts`. Unchanged since review 015; `stream.ts` and the drafts were never read line by line (reviews 006, 009, 011, 013, 015, 019, 022, 037); no formal model covers it (out of plan 027's scope). Truncation, chunk reordering, a final-chunk flag, a part moved between items, and partial plaintext on failure (rule 5) are the questions. Review 063 read the streams and drafts with throwaway tests (truncation, reordering, final chunk, moved parts: sound) and found a draft sealing twice under one or a wiped key (063 B); Review 065 found a streamed part encrypted under a wiped (zero) key after `discard()` (065 B); review 067 found writes sealed under a zero key when `close()` or a reload wipes the cached team key mid-write (067 B): key lifetimes across awaits are a question for the audit; review 069 found the same for the account key (`lock()` mid-call, 069 A) and for a part stream started before `close()` (069 B); review 083 read `stream.ts` and `cc1` line by line: sound, one hardening fix (083 B). Since review 045: `inboxLinkKey` (D-67) reads a stored `inbox` record to show its link again; review 045 checked what the server alone can do with it, not the content layer around it.
 
 Review 071 (`design`, plan 040): with a zero-key guard installed, race sweeps of `close()` and `lock()` found no all-zero key reaching the suite; plans 038 and 039's copies and holds close today's races. Left: stale (non-zero) keys used after `close()` or `lock()` by design, and secrets that live on after `close()` (bundle signing and encryption keys), which no zero check sees.
 
@@ -87,10 +87,10 @@ The product built on the library (doconvoy), the server's implementation (its co
 
 None replaces an audit; each narrows what it must find.
 
-- **Wycheproof vectors** for Ed25519, X25519 and the sealed box against `cc1` (area 1).
+- **Wycheproof vectors** for Ed25519, X25519 and the sealed box against `cc1` (area 1). Deprioritised: a post-quantum `cc2` is planned once libsodium supports ML-DSA (the user's decision, 2026-11-28).
 - **A longer fuzz run** of `test/fuzz/`, and fuzzing of the canonical decoder and link values on their own (area 2).
 - **A second implementation** of the vectors: doconvoy's Go key store already reads some records; checking every vector there catches encoding ambiguity (area 2).
-- **Line-by-line `change` reviews** of `stream.ts` and `cc1`, which the reviews so far skipped (areas 1, 3).
+- **Line-by-line `change` reviews** of `stream.ts` and `cc1`: done in review 083 (areas 1, 3).
 - **A race test harness** that interleaves two clients' calls on one store (area 6).
 - **Funded audits for open-source security software** exist (for example OSTIF, the Open Technology Fund's Red Team Lab, NLnet's NGI funds); check their current terms if the library is published as open source.
 

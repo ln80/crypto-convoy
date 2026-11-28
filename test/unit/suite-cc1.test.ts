@@ -96,7 +96,9 @@ describe("recovery phrase (§5.2)", () => {
     const phrase = cc1.generateRecoveryPhrase();
     expect(phrase.split(" ")).toHaveLength(12);
     expect(cc1.recoverySeed(phrase)).toHaveLength(64);
-    expect(tohex(cc1.recoverySeed(`  ${phrase.toUpperCase().toLowerCase()}  `))).toBe(tohex(cc1.recoverySeed(phrase)));
+    // Case and whitespace ignored (§5.2, review 083 A): a phone capitalises the first word.
+    expect(tohex(cc1.recoverySeed(`  ${phrase.toUpperCase().replace(/ /g, "   ")}  `))).toBe(tohex(cc1.recoverySeed(phrase)));
+    expect(tohex(cc1.recoverySeed(phrase[0]!.toUpperCase() + phrase.slice(1)))).toBe(tohex(cc1.recoverySeed(phrase)));
   });
 
   it("refuses a bad checksum or a wrong word count with WRONG_CREDENTIAL", () => {
