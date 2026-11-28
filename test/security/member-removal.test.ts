@@ -177,3 +177,86 @@ describe("SP-06: a draft whose seal reached the store is bound to its id (review
     await draft.seal("item-1");
   });
 });
+
+describe("SP-07: after a rotation that failed, the session writes nothing below the version it sent (review 076 B, 077 B)", () => {
+  type Inner = { commit: (ops: never) => Promise<void>; list: (q: never) => Promise<unknown[]>; get: (k: never) => Promise<unknown> };
+
+  /** Fails alice's next team rotation as `how` says; `hide` serves the chain without versions above `upTo`. */
+  function rig(store: { inner: Inner }, how: "lost-reply" | "conflict-after-store" | "not-stored" | "reload-fails") {
+    const inner = store.inner;
+    const commit = inner.commit.bind(inner);
+    const list = inner.list.bind(inner);
+    const sent: { type: string; version: number }[] = [];
+    let failReload = false;
+    const state = { hideAbove: Infinity, used: false };
+    vi.spyOn(inner, "commit").mockImplementation(async (ops: never) => {
+      for (const op of ops as { key?: { type: string }; record?: { teamKeyVersion?: number; version?: number } }[]) {
+        if (op.key?.type === "item") sent.push({ type: "item", version: op.record!.teamKeyVersion! });
+      }
+      const rotation = (ops as { key?: { type: string } }[]).some((op) => op.key?.type === "team-key-version");
+      if (!rotation) return commit(ops);
+      const isFirst = !state.used;
+      if (!isFirst) return commit(ops);
+      state.used = true;
+      if (how === "not-stored") throw new Error("connection reset");
+      await commit(ops);
+      if (how === "lost-reply") throw new Error("connection reset");
+      if (how === "conflict-after-store") throw new StoreConflictError("refused");
+      failReload = true;
+    });
+    vi.spyOn(inner, "list").mockImplementation(async (q: never) => {
+      if (failReload && (q as { type: string }).type === "team-key-version") {
+        failReload = false;
+        throw new Error("connection reset");
+      }
+      const result = await list(q);
+      return (q as { type: string }).type === "team-key-version" ? result.filter((r) => (r as { version: number }).version <= state.hideAbove) : result;
+    });
+    return Object.assign(state, { sent });
+  }
+
+  it.each(["lost-reply", "conflict-after-store", "reload-fails"] as const)(
+    "%s: the next seal is never below the version sent, and goes ahead once it is served",
+    async (how) => {
+      const { aliceTeam, members } = await team("bob", "carol");
+      const before = aliceTeam.currentVersion;
+      const content = new ContentStore();
+      const first = aliceTeam.beginItem();
+      content.put("item-0", 0, first.addPart(new TextEncoder().encode("history")));
+      await first.seal("item-0");
+      const r = rig(members.alice!.store as never, how);
+      // The server keeps the new version from this session while it can.
+      r.hideAbove = before;
+      await expect(aliceTeam.owner().remove(["bob"])).rejects.toBeDefined();
+      const draft = aliceTeam.beginItem();
+      draft.addPart(new TextEncoder().encode("after bob's removal"));
+      await expect(draft.seal("item-1")).rejects.toEqual(expect.objectContaining({ code: "STALE_VERSION" }));
+      expect(r.sent.filter((s) => s.version <= before)).toEqual([]);
+      // Reads keep working.
+      const opened = await aliceTeam.openItem("item-0");
+      expect(read(await opened.part(0, content.fetcher("item-0", 0)))).toBe("history");
+      // Once the version is served, writes go ahead above it.
+      r.hideAbove = Infinity;
+      const next = aliceTeam.beginItem();
+      next.addPart(new TextEncoder().encode("later"));
+      await next.seal("item-2");
+      expect(r.sent.every((s) => s.version > before)).toBe(true);
+      vi.restoreAllMocks();
+    },
+  );
+
+  it("a rotation the store never kept: writes wait, and retrying the rotation succeeds", async () => {
+    const { aliceTeam, members } = await team("bob", "carol");
+    const before = aliceTeam.currentVersion;
+    const r = rig(members.alice!.store as never, "not-stored");
+    await expect(aliceTeam.owner().remove(["bob"])).rejects.toEqual(expect.objectContaining({ code: "STORE_ERROR" }));
+    const draft = aliceTeam.beginItem();
+    draft.addPart(new TextEncoder().encode("x"));
+    await expect(draft.seal("item-1")).rejects.toEqual(expect.objectContaining({ code: "STALE_VERSION" }));
+    await aliceTeam.owner().remove(["bob"]);
+    expect(aliceTeam.currentVersion).toBe(before + 1);
+    await draft.seal("item-1");
+    expect(r.sent.every((s) => s.version > before)).toBe(true);
+    vi.restoreAllMocks();
+  });
+});

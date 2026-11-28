@@ -53,7 +53,9 @@ export interface SessionInternals {
   /** Reloads and verifies the team after a write (§6.1). */
   reload(): Promise<void>;
   /** Reloads first when this device's anchor is above the session's version: another context saw newer state (§7.1). */
-  catchUp(): Promise<void>;
+  catchUp(options?: { rotation?: boolean }): Promise<void>;
+  /** Before a rotation sends version `version`: no write goes below it while the session is open (§6.6 step 6). */
+  setWriteFloor(version: number): void;
 }
 
 const INTERNALS = new WeakMap<TeamSession, SessionInternals>();
@@ -70,6 +72,11 @@ export class TeamSession {
   /** Roots the opener adds: in the vault's context, the vault's own anchor (D-54). */
   readonly #extraRoots: readonly Anchor[];
   #state: AccessState = "not-joined";
+  /**
+   * The version a rotation this session sent would make current, whatever the store answered: writes
+   * and rotations below it reload, then refuse (§6.6 step 6, review 076 B, 077 B). Memory only.
+   */
+  #writeFloor = 0;
   #closed = false;
   #failure: ConvoyError | undefined;
   #chain: VerifiedChain | undefined;
@@ -97,9 +104,12 @@ export class TeamSession {
       ownerSigner: () => this.#ownerSigner(),
       ownKeys: () => this.#bundles.map((b) => b.published),
       guard: (run) => this.#guard(run),
-      catchUp: () => this.#catchUp(),
+      catchUp: (options) => this.#catchUp(options),
       markUnverified: (error) => this.#markUnverified(error),
       reload: () => this.#load(),
+      setWriteFloor: (version) => {
+        if (version > this.#writeFloor) this.#writeFloor = version;
+      },
     });
   }
 
@@ -320,6 +330,7 @@ export class TeamSession {
       if (!isConvoyError(error, "STALE_VERSION")) throw error;
       await this.#load();
       if (this.currentVersion === version) throw error;
+      this.#requireFloor();
       return write(this.#writeVersion());
     }
   }
@@ -329,9 +340,17 @@ export class TeamSession {
    * version, and the server may accept a stale write (review 059 B). Reloads, which verifies the chain
    * from that anchor too (§6.1), so the session then stands at or above it, or is `unverified`.
    */
-  async #catchUp(): Promise<void> {
+  async #catchUp(options: { rotation?: boolean } = {}): Promise<void> {
     const anchor = await callPort(() => this.#ports.anchors.getAnchor(this.accountId, this.teamId));
-    if (anchor && anchor.version > this.currentVersion) await this.#load();
+    if ((anchor && anchor.version > this.currentVersion) || this.currentVersion < this.#writeFloor) await this.#load();
+    // A rotation may still be built below the floor: it is the owner retrying the one that failed, and
+    // writes no content under the older key (§6.6 step 6).
+    if (!options.rotation) this.#requireFloor();
+  }
+
+  /** Below the version a rotation of this session sent: nothing is written (§6.6 step 6). */
+  #requireFloor(): void {
+    if (this.currentVersion < this.#writeFloor) throw new ConvoyError("STALE_VERSION");
   }
 
   /** Writes need the current version (§7.1). Throws `NOT_GRANTED`. */

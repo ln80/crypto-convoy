@@ -357,7 +357,7 @@ export class TeamOwner {
     // context saw is a conflict, as if the server had refused the write (STALE_VERSION, §6.6 step 5).
     const before = core.current().version;
     core.ownerSigner();
-    await core.catchUp();
+    await core.catchUp({ rotation: true });
     if (core.current().version !== before) throw new ConvoyError("STALE_VERSION");
     const signer = core.ownerSigner();
     const current = core.current();
@@ -378,6 +378,8 @@ export class TeamOwner {
     try {
       const version = versionOp(core.ports, current, core.currentHash(), currentKey, nextKey, owners, recipients, signer);
       hash = version.hash;
+      // Whatever the store answers from here, nothing is written below this version (review 076 B, 077 B).
+      core.setWriteFloor(written);
       // One record, roster included: a rotation is never half done (§6.6 step 5, D-34).
       await commitTeam(core.ports.store, [version.op]);
     } finally {
