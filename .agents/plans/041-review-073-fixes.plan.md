@@ -1,6 +1,6 @@
 # Plan 041: review 073's fixes
 
-Status: draft (2026-11-28), revised after [review 074](../reviews/074-design-review-073-fixes.md) (`design`); awaiting approval of the revision.
+Status: executed (2026-11-28). Revised after [review 074](../reviews/074-design-review-073-fixes.md) (`design`); the user approved the revision.
 
 ## Context
 
@@ -110,4 +110,29 @@ One commit each.
 
 ## Execution notes
 
-(none yet)
+- **Step 1** (`09e062f`): §5.7 steps 1 and 4 to 7, and §5.11 step 1; SP-09's new Limit and SP-26's; TH-38's attack text (D, E, F); the integration guide (account rotations, owner changes, invites below a removal, JSON indexing); `using.md`.
+- **Step 2** (`bb4663b`):
+  - `OpenPart` became a two-step opener: called synchronously before `part()`'s first await, it copies the key and returns `open` and `release`;
+  - items and submissions implement it;
+  - the harness's `tried` must be empty in every run;
+  - two tests: a part planted under zeros never opens, and a real read begun before `close()` completes. Both fail without the fix.
+- **Step 3** (`419a730`):
+  - `credentialSnapshot` (the PIN and recovery wraps, key-order-independent JSON), read first by `rotate` and `secureAccount` and passed in;
+  - in `rotateAccount`, the PIN and recovery wraps are built first, then the snapshot is compared, then the member wraps are listed and re-wrapped, then the local device is read;
+  - `stored()` adopts a `STORE_ERROR` switch whose version is the new one and whose recovery wrap opens under the new key to the key written;
+  - seven tests in `account-rotation.test.ts`, named in SP-09's verification.
+  - **Deviation:** the test hook runs the other device's call at the rotation's second PIN-wrap read, the start of §5.7 step 5. That is the latest point a test can reach without changing the code.
+- **Step 4** (`2e4591d`):
+  - `checkId` in `#fetchItem` and `fetchInbox`, on `submissionId` in `openSubmissionRecord`, and on `teamId` and `itemId` in `openSharedItem`;
+  - G3's comment;
+  - `test/unit/caller-ids.test.ts`.
+  - A type error in step 3's test cast was fixed in this commit.
+- **Mutations, each restored, each caught:**
+  1. without the fix, step 2's tests fail;
+  2. the credential comparison removed: the phrase and PIN tests fail;
+  3. the listing moved back to the start: the team-carried test fails;
+  4. the adoption without its check: the "not stored" test fails;
+  5. no adoption: the adoption test fails;
+  6. `#fetchItem`'s `checkId` removed: the caller-id test fails.
+- **Checks:** `check:spec`, typecheck, `npm test` (902), `test:fuzz` (29), `test:browser` (12), `build` and `test:package` pass.
+- **Change review:** 075, next.
