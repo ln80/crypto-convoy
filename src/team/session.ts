@@ -181,7 +181,7 @@ export class TeamSession {
    */
   beginItem(): ItemDraft {
     this.#writeVersion();
-    return newItemDraft(this.#ports, (itemKey, manifest, itemId) => {
+    return newItemDraft(this.#ports, (itemKey, manifest, sent, itemId) => {
       checkId(itemId);
       return this.#atCurrentVersion(async (version) => {
         const record = await this.#withTeamKey(version, (teamKey) =>
@@ -193,6 +193,8 @@ export class TeamSession {
             manifest,
           ),
         );
+        // From here the store may keep it, whatever it answers: the draft is bound to this id.
+        sent();
         await commitTeam(this.#ports.store, [{ op: "create", key: { type: "item", teamId: this.teamId, itemId }, record: itemToJson(record) }]);
       });
     });

@@ -10,7 +10,7 @@ export type ItemDraft = Draft<[itemId: string], void>;
 
 export function newItemDraft(
   ports: ContentPorts,
-  seal: (itemKey: Uint8Array, manifest: readonly ManifestEntry[], itemId: string) => Promise<void>,
+  seal: (itemKey: Uint8Array, manifest: readonly ManifestEntry[], sent: () => void, itemId: string) => Promise<void>,
 ): ItemDraft {
   const { suite } = ports;
   return new Draft(

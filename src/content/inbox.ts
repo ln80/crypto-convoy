@@ -57,7 +57,8 @@ export function newSubmissionDraft(ports: ContentPorts, linkKey: string, teamId:
     suite,
     (key, index, content) => encryptSubmissionPart(suite, key, index, content),
     (key, index, source, done) => encryptSubmissionPartStream(suite, key, index, source, done),
-    async (contentKey, manifest, submissionId) => {
+    // Sealed here, never sent: a submission draft is never bound (§7.4).
+    async (contentKey, manifest, _sent, submissionId) => {
       checkId(submissionId);
       return submissionToJson(sealSubmission(suite, { teamId, inboxId, submissionId }, publicKey, contentKey, ports.clock.now(), manifest));
     },

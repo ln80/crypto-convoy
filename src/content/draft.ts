@@ -24,19 +24,24 @@ export class Draft<SealArgs extends unknown[], Result> {
   readonly #key: Uint8Array;
   readonly #encrypt: EncryptPart;
   readonly #encryptStream: EncryptPartStream;
-  readonly #seal: (key: Uint8Array, manifest: readonly ManifestEntry[], ...args: SealArgs) => Promise<Result>;
+  readonly #seal: (key: Uint8Array, manifest: readonly ManifestEntry[], sent: () => void, ...args: SealArgs) => Promise<Result>;
   readonly #manifest: ManifestEntry[] = [];
   #refKey: Uint8Array | undefined;
   #streaming = false;
   #closed = false;
   #sealing = false;
+  /**
+   * The id of the first seal that reached the store, whatever came back: the draft then seals only
+   * under it, and takes no new part, so two items never share its key (§7.1 step 4, review 076 A, 077 A).
+   */
+  #boundId: unknown = undefined;
 
   /** @internal */
   constructor(
     suite: Suite,
     encrypt: EncryptPart,
     encryptStream: EncryptPartStream,
-    seal: (key: Uint8Array, manifest: readonly ManifestEntry[], ...args: SealArgs) => Promise<Result>,
+    seal: (key: Uint8Array, manifest: readonly ManifestEntry[], sent: () => void, ...args: SealArgs) => Promise<Result>,
   ) {
     this.#suite = suite;
     this.#key = suite.randomBytes(suite.sizes.key);
@@ -86,13 +91,14 @@ export class Draft<SealArgs extends unknown[], Result> {
   /** Seals the draft with its id (§7.1 step 4, §7.5 step 4). Throws `MALFORMED_RECORD` without parts. */
   async seal(...args: SealArgs): Promise<Result> {
     this.#open();
+    if (this.#boundId !== undefined && args[0] !== this.#boundId) throw boundError();
     if (this.#streaming) throw new Error("crypto-convoy: a streamed part is not finished");
     if (this.#manifest.length < 1) throw malformed();
     // Closed while it seals: a second seal, a part or a reference would race the first and its wipe (review 063 B).
     this.#sealing = true;
     let result: Result;
     try {
-      result = await this.#seal(this.#key, this.#manifest.slice(), ...args);
+      result = await this.#seal(this.#key, this.#manifest.slice(), () => (this.#boundId = args[0]), ...args);
     } catch (error) {
       // A failed seal leaves the draft as it was, for a retry, unless it was discarded meanwhile.
       this.#sealing = false;
@@ -117,6 +123,7 @@ export class Draft<SealArgs extends unknown[], Result> {
 
   #next(options: PartOptions): number {
     this.#open();
+    if (this.#boundId !== undefined) throw boundError();
     if (this.#streaming) throw new Error("crypto-convoy: a streamed part is not finished");
     if (this.#manifest.length >= LIMITS.parts) throw malformed();
     if ((options.meta?.length ?? 0) > LIMITS.meta) throw malformed();
@@ -140,3 +147,5 @@ const entry = (index: number, size: number, hash: Uint8Array, options: PartOptio
   ciphertextHash: hash,
   meta: options.meta?.slice() ?? new Uint8Array(0),
 });
+
+const boundError = () => new Error("crypto-convoy: the draft's seal failed: seal it again under the same id, or discard it");

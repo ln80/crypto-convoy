@@ -5,9 +5,10 @@
  * nor makes an invite or anchor below it (review 061 D). Removing oneself is refused (review 061 E).
  * Threats: TH-14.
  */
+import { StoreConflictError } from "../../src/errors.js";
 import { vaultInternals } from "../../src/account/vault.js";
 import { sessionInternals } from "../../src/team/session.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openItemKey, parseItem } from "../../src/records/item.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
 import { bundleOf } from "../support/forge.js";
@@ -133,5 +134,46 @@ describe("SP-06: a removed member can't open what comes after the rotation", () 
     await expect(aliceTeam.owner().remove(["alice"])).rejects.toMatchObject({ code: "MALFORMED_RECORD" });
     await expect(aliceTeam.owner().remove(["bob", "alice"])).rejects.toMatchObject({ code: "MALFORMED_RECORD" });
     expect(members.alice!.store.commits.length).toBe(commits);
+  });
+});
+
+describe("SP-06: a draft whose seal reached the store is bound to its id (review 076 A, 077 A)", () => {
+  /** The store keeps the item, then answers `failure`, as a server or a lost reply would. */
+  function keepThenFail(store: { inner: { commit: (ops: never) => Promise<void> } }, failure: () => Error) {
+    const inner = store.inner;
+    const commit = inner.commit.bind(inner);
+    vi.spyOn(inner, "commit").mockImplementation(async (ops: never) => {
+      if (!(ops as { key?: { type?: string } }[]).some((op) => op.key?.type === "item")) return commit(ops);
+      vi.restoreAllMocks();
+      await commit(ops);
+      throw failure();
+    });
+  }
+
+  it.each([
+    ["a lost reply (STORE_ERROR)", () => new Error("connection reset"), "STORE_ERROR"],
+    ["a server answering STALE_VERSION after storing", () => new StoreConflictError("taken"), "STALE_VERSION"],
+  ] as const)("%s: no new part, no other id, so content added after a removal never shares the key", async (_name, failure, code) => {
+    const { aliceTeam, members } = await team("bob");
+    const draft = aliceTeam.beginItem();
+    draft.addPart(new TextEncoder().encode("before"));
+    keepThenFail(members.alice!.store as never, failure);
+    await expect(draft.seal("item-1")).rejects.toEqual(expect.objectContaining({ code }));
+    await aliceTeam.owner().remove(["bob"]);
+    expect(() => draft.addPart(new TextEncoder().encode("after bob's removal"))).toThrow(/seal failed/);
+    await expect(draft.seal("item-2")).rejects.toThrow(/seal failed/);
+    // The same id again: the first seal was stored, so it is taken.
+    await expect(draft.seal("item-1")).rejects.toEqual(expect.objectContaining({ code: "STALE_VERSION" }));
+    draft.discard();
+    expect(await members.alice!.store.get({ type: "item", teamId: "team-1", itemId: "item-2" })).toBeNull();
+  });
+
+  it("a seal refused before the store leaves the draft open", async () => {
+    const { aliceTeam } = await team();
+    const draft = aliceTeam.beginItem();
+    draft.addPart(new TextEncoder().encode("x"));
+    await expect(draft.seal("")).rejects.toEqual(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+    draft.addPart(new TextEncoder().encode("y"));
+    await draft.seal("item-1");
   });
 });
