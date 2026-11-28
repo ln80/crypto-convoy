@@ -13,7 +13,7 @@ docker build --platform linux/amd64 -t crypto-convoy-tamarin:1.12.0 formal
 npm run check:formal
 ```
 
-`check:formal` runs each model in batch, compares every lemma's result with `expected.json`, and runs each mutation, which must break the lemma it names. A model may run several times with preprocessor flags (`chain.spthy` with `DEPTH3`). About 5 minutes in the container: the transfer a few seconds, the chain about 2.5 minutes (most of it the attack searches), the mutations the rest. Existence lemmas are searched breadth-first (`--stop-on-trace=BFS`): depth-first, the search can follow the chain forever. With neither Tamarin nor the image it skips with a note. To step through a proof or an attack trace: `tamarin-prover interactive formal/` (or `docker run --rm -p 3001:3001 -v "$PWD/formal:/formal" --entrypoint tamarin-prover crypto-convoy-tamarin:1.12.0 interactive --interface='*4' .`), then open http://127.0.0.1:3001.
+`check:formal` runs each model in batch, compares every lemma's result with `expected.json`, and runs each mutation, which must break the lemma it names. A model may run several times with preprocessor flags (`chain.spthy` with `DEPTH3`). About 17 minutes in the container (2026-11-28, an Intel Mac): the transfer 6 s, the chain about 3 minutes (most of it the attack searches), `MUT_REUSE` about 13 minutes, the other mutations seconds each. Existence lemmas are searched breadth-first (`--stop-on-trace=BFS`): depth-first, the search can follow the chain forever. With neither Tamarin nor the image it skips with a note. To step through a proof or an attack trace: `tamarin-prover interactive formal/` (or `docker run --rm -p 3001:3001 -v "$PWD/formal:/formal" --entrypoint tamarin-prover crypto-convoy-tamarin:1.12.0 interactive --interface='*4' .`), then open http://127.0.0.1:3001.
 
 ## How a model is trusted
 
@@ -48,10 +48,11 @@ Abstractions:
 - The request carries the team; in §3.8 it is the receiver's public key alone, and which team to export is the integration's (D-29). The same on an authentic channel; on one the attacker writes, it chooses the team either way.
 - The check against the published `member-keys` record (§3.8 step 3) is left out: it binds keys to what the server serves, which the server controls (TH-49).
 - The channel is the integration's duty (D-29): the attacker always reads it and replays it; `Chan_inject` stands for a channel the server or a script can write. Lemmas about the duty exclude injection; the accepted attacks need it.
+- The floor sent is the tip the vault verified when it exports (review 055 A); the model's floor is that value, whichever it is.
 - One reveal per actor: the account key (A7, A9 in the vault: every bundle) and a receiver's secret (A9 in the receiving context), read from a record of its own so a reveal doesn't renew the receiver.
 - "Leaked" is stated as protocol events (a reveal, or an export to a key no receiver made), not as the attacker's knowledge `K(k)`: in Tamarin, `K` marks only a term the attacker sends, so a lemma excusing `K(k)` misses an attacker who learns `k` and builds a box with it.
 
-Results (Tamarin 1.12.0, 2026-10-30): every lemma as expected.
+Results (Tamarin 1.12.0, 2026-10-30; re-run 2026-11-28, review 081): every lemma as expected.
 
 | Lemma | Result |
 | --- | --- |
@@ -109,9 +110,9 @@ Abstractions:
 - One anchor per member, the version it holds; floors and the vault's anchor are not modelled (local state over the same chain check), so review 041 A's planted floor is out of this model.
 - Secrecy is proven for chains of three versions (`DEPTH3`): with unbounded rotations, the proof follows the previous-key links without end. Teams, accounts and sessions stay unbounded. The structural lemmas hold on the unbounded chain.
 
-Not covered: rollback and roots. The model checks the join from an invite anchor, not SP-07's refusal of a chain without the anchor, nor the floor and the vault's anchor as roots (D-50, D-54, D-66), nor 041-A's planted floor. They are local checks over the same chain; the external audit's brief names them.
+Not covered: D-68's owner side (keys approved because an invite key the ticket vouched for signed them, bound invites; review 081 A), and the write floor and catch-ups of plans 033 to 043. Not covered either: rollback and roots. The model checks the join from an invite anchor, not SP-07's refusal of a chain without the anchor, nor the floor and the vault's anchor as roots (D-50, D-54, D-66), nor 041-A's planted floor. They are local checks over the same chain; the external audit's brief names them.
 
-Results (Tamarin 1.12.0, 2026-10-31): every lemma as expected, each mutation breaks only its lemma.
+Results (Tamarin 1.12.0, 2026-10-31; re-run 2026-11-28, review 081): every lemma as expected, each mutation breaks only its lemma.
 
 What it shows:
 
@@ -146,10 +147,13 @@ Abstractions:
 
 Not covered: freshness. The version number orders re-keys, and `reconcile` approves only keys newer than those held (§6.9, `proofOf`). The model leaves the version out and approves any proven record, an earlier one included, which is safe for its lemmas, but none of them states that an earlier proven record, whose private keys a device thief may have copied, is never approved again.
 
-Results (Tamarin 1.12.0, 2026-10-31): every lemma as expected, each mutation breaks its lemma; about 6 seconds.
+Results (Tamarin 1.12.0, 2026-10-31; re-run 2026-11-28, review 081): every lemma as expected, each mutation breaks its lemma; about 6 seconds.
 
 What it shows:
 
 - A session thief who publishes any keys under the account gets none approved: the proof is checked against the key the *held* keys carry, never the one the new keys carry (`MUT_CHECK_CARRIED` is exactly the attack it stops).
 - The only routes to an automatic approval the user didn't make are the two the threat model accepts: a leaked phrase (TH-41) and keys made without the phrase after the stored key was rewritten (TH-12). Re-keying with the phrase ends the second, since proven keys carry the typed phrase's key (D-56).
 
+## Not modelled
+
+Account rotation (§5.7): the credential snapshot, the late listing and the adoption of plan 041 are tested (`test/security/account-rotation.test.ts`), not modelled (review 081 C).

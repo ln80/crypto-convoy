@@ -71,6 +71,8 @@ What the protocol leaves to the integration (`docs/scope.md`, the integration gu
 
 ### 10. Limits of the formal models
 
+Review 081 re-ran every model (2026-11-28, all as expected) and listed what changed since plan 027 without a model: D-68's owner side (the invite proof, bound invites), owners' own re-keys (D-47) with the freshness gap of review 042 D, and the account rotation of §5.7 with plan 041's snapshot and adoption.
+
 From `formal/README.md` and review 042: several owners per version (TH-38 without a stolen key), owner signing key replacement, owners as readers, team key secrecy beyond three versions, the `member-keys` check of a transfer, and owners' own re-keys (D-47). An auditor with Tamarin experience could extend the chain model; the models also rest on Tamarin's soundness and on the symbolic, ideal-primitive view.
 
 ### 11. Accepted residuals
