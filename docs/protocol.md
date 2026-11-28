@@ -584,7 +584,7 @@ Rotation retires the account key only. Member keys are unchanged, so anyone who 
 1. The vault fetches the `member-keys-wrap` for `teamId` at the current account key version and unwraps it.
 2. It checks the bundle against the `member-keys` record (§4.3).
 3. It verifies the chain (§6.1 steps 1–2), with the vault's own anchor as a root too, and records the newest version as the vault's anchor, never moving it down, except after a repair from an owner's anchor, which replaces it (§6.8, D-54); an export refuses with `TRUST_FAILURE` if the chain doesn't verify (§3.8). If its newest version is above the newest bundle's anchor floor, it replaces that bundle's `member-keys-wrap` with the same keys and that version as floor (`replace`, D-52); if it holds more than one bundle, it runs the clean-up of §6.8 step 4 in the same batch. On any failure it writes nothing.
-4. It hands the bundles to the team session, directly in the same context, or as a sealed transfer to a receiver in another context (§3.8). The `accountKey` never leaves the vault (SP-02).
+4. It hands the bundles to the team session, directly in the same context, or as a sealed transfer to a receiver in another context (§3.8). The bundles carry the floor step 3's upkeep wrote, or the tip it verified when that write was refused, as a transfer does: every reload of the session starts there (review 079 D). The `accountKey` never leaves the vault (SP-02).
 
 ### 5.9 Creating member keys, leaving a team, deleting an account
 
@@ -639,6 +639,8 @@ Any `TRUST_FAILURE` puts the team in the `unverified` state for this session.
 To open version m below the held version n: for k = n down to m+1, unwrap `wrappedPreviousKey` of record k (already checked in §6.1) with `teamKey_k` to get `teamKey_{k−1}`. Opened versions are cached for the session.
 
 Records below the lowest anchor aren't fetched by §6.1. When a version below it is needed (to open an older key, or to find an older roster entry), the client fetches the missing records and checks only that each one's record hash equals the `prevHash` of the record above it, down to version 1's all-zero `prevHash` if reached. Any mismatch is `TRUST_FAILURE` (`chain_conflict`); missing records are `rollback`. The hash links pin them to a record already verified, so their signatures and owner lists need no new check.
+
+A session keeps the older records it fetched across its reloads, when the reloaded chain starts on a record it holds, with the same record hash: they are pinned by that link and never become a root. A device session therefore reads a team's history below its floor at most once (review 079).
 
 ### 6.3 Creating a team
 
@@ -985,7 +987,7 @@ What the library expects from each interface. A conforming server enforces the r
 | Method | Contract |
 | --- | --- |
 | `get(key)` | The record (a JSON value, parsed by the library) or `null`. |
-| `list(query)` | The records matching a query, in identity order: an account's wraps at one account key version, its member keys wraps at one version, a team's team key versions from a given version, a team's member keys records (optionally of one account). |
+| `list(query)` | The records matching a query, in identity order: an account's wraps at one account key version, its member keys wraps at one version, a team's team key versions from a given version, and up to an optional `toVersion` (both inclusive; a store may return more, never fewer: the library keeps only the range, review 079 A), a team's member keys records (optionally of one account). |
 | `getAccountKeyVersion(accountId)` | The current account key version, or `null` for an account that was never set up. |
 | `commit(ops)` | Applies every operation or none (atomic). Operations: `create` (a write-once record), `replace` (a live `account-key-wrap` or `member-keys-wrap`, archiving it), `delete` (archiving the record; only the caller's own private records, [server contract](scope.md#server-contract) rule 3), and `setAccountKeyVersion` (with the expected current version, archiving the old version's wraps) (D-39). |
 

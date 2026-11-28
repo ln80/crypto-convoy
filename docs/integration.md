@@ -58,7 +58,7 @@ Store the record's JSON as the library sent it, and index it by the parsed value
 ### Reads
 
 - `get` returns the stored JSON or `null`.
-- `list` supports the queries of protocol §12, results in identity order (versions ascending).
+- `list` supports the queries of protocol §12, results in identity order (versions ascending). A `team-key-version` query has `fromVersion` and an optional `toVersion`, both inclusive: return that range; returning more is harmless, returning fewer is a rollback to the library (`TRUST_FAILURE`). Never treat an unknown query field as an equality filter (review 079 A).
 - Private records (`account-key-wrap`, `member-keys-wrap`) are served only to their account (rule 1). Everything else is readable by the team's members. A shared item's `item` record must also reach the people who open its link: through the key store, or through the integration's own content API, as it prefers (§7.3).
 
 ### Writes
