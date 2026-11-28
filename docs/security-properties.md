@@ -209,6 +209,8 @@ Related threats: TH-07, TH-08, TH-34, TH-51.
 
 Property: after a PIN change or a recovery phrase replacement, the old PIN or phrase opens no record written after the change. The old credential stops working as soon as the new wrap is stored: the replacement takes the old wrap's place, which the server archives without serving it ([server contract](scope.md#server-contract), rule 7; D-39).
 
+Limit: a credential change on another device lands in the one round trip before a rotation's switch applies, or in a longer window a server makes, and the switch archives it: the change is undone, and the old credential opens the new version. A change before that round trip is seen, and the rotation stops with `STALE_VERSION` (§5.7 step 5, review 073 C).
+
 Assumptions: the server honours rule 7. A copy of an old wrap taken before the replacement, or served again by the server from its archive, still opens with the old credential; SP-11 covers that case. That is also what lets support restore an account after TH-36.
 
 Verification:
@@ -451,6 +453,7 @@ Limits:
 - Restores are the integration's support process: the library doesn't check who asks for one.
 - Devices that accepted a later account key version refuse a restored older one (SP-07) and must be reset. Owner approvals made in between stay.
 - A restore brings back whatever the restored records open: a credential replaced since, or a revoked device (TH-48). The user secures the account after it (D-45).
+- A write another device makes at the old version during a rotation's last round trip, or a longer window a server makes, is archived at a retired version: restoring that one record doesn't make it current, and restoring the version undoes the rotation (review 073 C).
 
 Assumptions: the server honours rule 7 ([server contract](scope.md#server-contract)).
 
