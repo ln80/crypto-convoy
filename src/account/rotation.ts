@@ -97,7 +97,11 @@ export async function rotateAccount(
   try {
     await commit(ports, ops);
   } catch (error) {
-    if (!isConvoyError(error, "STORE_ERROR") || !(await stored(ports, next, recovery))) throw error;
+    if (!isConvoyError(error, "STORE_ERROR") || !(await stored(ports, next, recovery))) {
+      // Not stored: the new key opens nothing, and leaves no copy (review 075 D).
+      suite.wipe(next.key);
+      throw error;
+    }
   }
   await callPort(() => deviceKeys.setAccountKeyVersion(accountId, next.version));
   // The teams re-wrapped, from this one listing: `secureAccount` re-keys exactly these (review 059 C).

@@ -149,6 +149,7 @@ The accepted risks a malicious server (A2) can use, with what the integration ca
 - **Forge or receive a transfer** (TH-39, TH-49), if it can write the channel between contexts: keep that channel off your server.
 - **Rewrite items or inboxes with a former member** (TH-50), if it breaks the write-once rule: keep rule 3.
 - **Guess PINs** (TH-09) with its OPRF key: keep that key outside the database of wraps.
+- **Undo a change made during a rotation** (SP-09, SP-26 Limits): delay a rotation's switch while another device of the account changes the PIN or phrase, or creates, joins or re-keys a team; the switch archives that change. Don't run account operations on two devices at once, and check the credentials and teams after `rotate` or `secureAccount` ([integration guide](integration.md)).
 - **Deny service** (TH-28, TH-46): withhold, delete or garble records. The archive restores them (rule 7).
 
 ## Non-goals
