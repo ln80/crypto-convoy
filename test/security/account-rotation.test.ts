@@ -1,12 +1,13 @@
 /**
  * SP-11: The account key can be rotated.
+ * SP-09: a credential changed on another device during a rotation stops it, never undone (review 073 C).
  * SP-25: An open vault alone can't change the account's credentials (rotation needs the phrase).
  * SP-07: the member keys' anchor floor is the root of trust: it moves only along a chain verified from
  * it (vault open or export, re-key) where every root agrees, a rotation keeps it, nothing written outside the
  * vault reaches it, and an owner's anchor repairs it (D-52, D-54).
  * Threats: TH-04, TH-10, TH-12, TH-20, TH-45.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openAccountKeyWrap, parseAccountKeyWrap } from "../../src/records/account-key-wrap.js";
 import { FAST, world } from "../support/fixtures.js";
 import { bundleOf } from "../support/forge.js";
@@ -368,5 +369,115 @@ describe("SP-07: a join verifies from the vault's own anchor too (D-59, review 0
     await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase, anchor: (await aliceTeam.inviteAnchor()) });
     bob.store.reset();
     expect(await aliceTeam.owner().reconcile(["alice", "bob"])).toMatchObject({ approvedRekeys: ["bob"] });
+  });
+});
+
+describe("SP-09, SP-11: a rotation racing another device of the account (review 073 B, C)", () => {
+  /** Runs `meanwhile` when the rotation re-reads its credentials, right before the late listing (§5.7 step 5). */
+  function beforeLateRead(store: { get: (key: never) => Promise<unknown> }, meanwhile: () => Promise<unknown>) {
+    const get = store.get.bind(store);
+    let pinReads = 0;
+    let ran = false;
+    vi.spyOn(store, "get").mockImplementation(async (key: never) => {
+      const k = key as { type?: string; method?: string };
+      if (k.type === "account-key-wrap" && k.method === "pin" && ++pinReads === 2 && !ran) {
+        ran = true;
+        await meanwhile();
+      }
+      return get(key);
+    });
+  }
+
+  async function laptopAndPhone() {
+    const w = world({ budget: 100 });
+    const laptop = await w.account("alice");
+    await laptop.vault.createTeam("team-1");
+    const phone = await w.device("alice");
+    await phone.vault.unlockWithPin(laptop.pin);
+    return { w, laptop, phone };
+  }
+
+  it("a phrase replaced on another device meanwhile stops the rotation: STALE_VERSION, the new phrase stays", async () => {
+    const { w, laptop, phone } = await laptopAndPhone();
+    let newPhrase = "";
+    beforeLateRead(laptop.store as never, async () => {
+      newPhrase = phone.vault.beginRecoverySetup().recoveryPhrase;
+      await phone.vault.confirmRecoveryPhrase(newPhrase, { currentPhrase: laptop.recoveryPhrase });
+    });
+    await expect(laptop.vault.rotate({ phrase: laptop.recoveryPhrase, newPin: "9999" })).rejects.toEqual(expect.objectContaining({ code: "STALE_VERSION" }));
+    vi.restoreAllMocks();
+    // The retry checks the phrase again: the replaced one is refused.
+    await expect(laptop.vault.rotate({ phrase: laptop.recoveryPhrase, newPin: "9999" })).rejects.toEqual(expect.objectContaining({ code: "WRONG_CREDENTIAL" }));
+    const fresh = await w.device("alice");
+    await fresh.vault.recover(newPhrase, "5678");
+    expect(fresh.vault.isUnlocked).toBe(true);
+  });
+
+  it("a PIN changed on another device meanwhile stops the rotation", async () => {
+    const { laptop, phone } = await laptopAndPhone();
+    beforeLateRead(laptop.store as never, () => phone.vault.changePin("2468", { currentPin: laptop.pin }));
+    await expect(laptop.vault.rotate({ phrase: laptop.recoveryPhrase, newPin: "9999" })).rejects.toEqual(expect.objectContaining({ code: "STALE_VERSION" }));
+  });
+
+  it("a team created or re-keyed on another device before the late listing is carried to the new version", async () => {
+    const { laptop, phone } = await laptopAndPhone();
+    beforeLateRead(laptop.store as never, async () => {
+      await phone.vault.createTeam("team-x");
+      await phone.vault.rekey("team-1", { phrase: laptop.recoveryPhrase });
+    });
+    await laptop.vault.rotate({ phrase: laptop.recoveryPhrase, newPin: "9999" });
+    vi.restoreAllMocks();
+    const wraps = (await laptop.store.list({ type: "member-keys-wrap", accountId: "alice", accountKeyVersion: 2 })) as { teamId: string; memberKeysVersion: number }[];
+    expect(wraps.map((w) => w.teamId).sort()).toEqual(["team-1", "team-1", "team-x"]);
+    expect(wraps.filter((w) => w.teamId === "team-1").map((w) => w.memberKeysVersion).sort()).toEqual([1, 2]);
+    expect((await laptop.vault.openTeam("team-x")).state).toBe("ready");
+  });
+
+  it("a device registering meanwhile changes nothing: device wraps are never compared", async () => {
+    const { w, laptop } = await laptopAndPhone();
+    beforeLateRead(laptop.store as never, async () => {
+      const tablet = await w.device("alice");
+      await tablet.vault.unlockWithPin(laptop.pin);
+    });
+    await laptop.vault.rotate({ phrase: laptop.recoveryPhrase, newPin: "9999" });
+  });
+
+  it("one PIN evaluation per rotation, never spent twice (§5.1)", async () => {
+    const { w, laptop } = await laptopAndPhone();
+    const evaluate = vi.spyOn(w.oprf, "evaluate");
+    await laptop.vault.rotate({ phrase: laptop.recoveryPhrase, newPin: "9999" });
+    expect(evaluate).toHaveBeenCalledTimes(1);
+  });
+
+  /** Makes the switch batch fail after `before` runs; `keep` stores it first, as a lost response would. */
+  function failingSwitch(store: { inner: { commit: (ops: never) => Promise<void> } }, keep: boolean, before: () => Promise<unknown> = async () => undefined) {
+    const inner = store.inner;
+    const commit = inner.commit.bind(inner);
+    vi.spyOn(inner, "commit").mockImplementation(async (ops: never) => {
+      const isSwitch = (ops as { op: string }[]).some((op) => op.op === "set-account-key-version" && (op as { expected: number | null }).expected !== null);
+      if (!isSwitch) return commit(ops);
+      vi.restoreAllMocks();
+      await before();
+      if (keep) await commit(ops);
+      throw new Error("connection reset");
+    });
+  }
+
+  it("a stored switch reported failed is adopted: secureAccount re-keys every team (review 073 B)", async () => {
+    const { laptop } = await laptopAndPhone();
+    failingSwitch(laptop.store as never, true);
+    const report = await laptop.vault.secureAccount({ phrase: laptop.recoveryPhrase, newPin: "9999" });
+    expect(report).toEqual({ rekeyed: ["team-1"], failed: [] });
+    expect(await laptop.store.getAccountKeyVersion("alice")).toBe(2);
+  });
+
+  it("a switch not stored still throws STORE_ERROR, and so does another device's switch to the same version", async () => {
+    const { laptop, phone } = await laptopAndPhone();
+    failingSwitch(laptop.store as never, false);
+    await expect(laptop.vault.rotate({ phrase: laptop.recoveryPhrase })).rejects.toEqual(expect.objectContaining({ code: "STORE_ERROR" }));
+    expect(await laptop.store.getAccountKeyVersion("alice")).toBe(1);
+    failingSwitch(laptop.store as never, false, () => phone.vault.rotate({ phrase: laptop.recoveryPhrase }));
+    await expect(laptop.vault.rotate({ phrase: laptop.recoveryPhrase })).rejects.toEqual(expect.objectContaining({ code: "STORE_ERROR" }));
+    expect(await laptop.store.getAccountKeyVersion("alice")).toBe(2);
   });
 });

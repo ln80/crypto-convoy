@@ -37,7 +37,7 @@ import {
   teamsWithOldRecoveryKey,
   type RekeyReport,
 } from "./recovery.js";
-import { rotateAccount } from "./rotation.js";
+import { credentialSnapshot, rotateAccount } from "./rotation.js";
 import { verifiedChain } from "../team/load.js";
 import { ticketSigner } from "../records/member-keys.js";
 import { currentOwners, exportBundles, newMemberKeys, newTeamOps, nextMemberKeysVersion, openBundles, openSession, recordVaultAnchor, vaultAnchorOf } from "./member-custody.js";
@@ -469,7 +469,9 @@ export class Vault {
   async rotate(input: { phrase: string; newPin?: string }): Promise<void> {
     const current = this.#hold();
     try {
-      const { account } = await rotateAccount(this.#ports, current, input);
+      // Before anything else: a credential changed on another device meanwhile stops the rotation (§5.7).
+      const snapshot = await credentialSnapshot(this.#ports, current);
+      const { account } = await rotateAccount(this.#ports, current, input, snapshot);
       this.#hold(account);
       this.#replace(current, account);
       this.#release(account);
@@ -503,6 +505,8 @@ export class Vault {
   }): Promise<RekeyReport> {
     const current = this.#hold();
     try {
+      // Before the phrase check and the PIN refusal: a credential changed meanwhile stops the rotation (§5.7, review 074 B).
+      const snapshot = await credentialSnapshot(this.#ports, current);
       // Checked by opening the recovery wrap, so a rewritten public key doesn't refuse the real phrase (D-56).
       const signer = (await typedPhrase(this.#ports, current, input.phrase)).signing;
       try {
@@ -515,7 +519,7 @@ export class Vault {
         if (input.newPin !== undefined) await this.#refuseCurrentPin(current, input.newPin);
         const pin = input.newPin !== undefined ? { newPin: input.newPin } : {};
         const phrases = input.newPhrase !== undefined ? { phrase: input.phrase, newPhrase: pending! } : { phrase: input.phrase };
-        const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases });
+        const rotated = await rotateAccount(this.#ports, current, { ...pin, ...phrases }, snapshot);
         const { account } = rotated;
         // Every team the rotation re-wrapped is re-keyed, whatever the first listing showed: one hidden
         // from it would keep the copied keys with no report (review 059 C).

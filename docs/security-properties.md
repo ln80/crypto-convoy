@@ -215,6 +215,7 @@ Assumptions: the server honours rule 7. A copy of an old wrap taken before the r
 
 Verification:
 - `test/security/credential-rotation.test.ts`: the old PIN and phrase fail right after a change; a garbage replacement is undone by restoring the archived wrap (TH-36).
+- `test/security/account-rotation.test.ts`: a phrase or PIN changed on another device during a rotation stops it with `STALE_VERSION`, and the new credential stays; one PIN evaluation per rotation; a stored switch reported failed is adopted, one not stored is `STORE_ERROR` (review 073 B, C).
 
 Related threats: TH-11, TH-20, TH-36.
 
