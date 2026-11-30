@@ -1,0 +1,86 @@
+# Stages a release on npm from a GitHub release, through npm trusted publishing (OIDC):
+# no token exists to leak. npm attaches a provenance attestation tying the tarball to this
+# repository, the release's commit and this workflow run.
+# The trusted publisher is stage-only: this job can't make a version public. The maintainer
+# approves the staged version with 2FA (`npm stage approve`, or on npmjs.com).
+# The same tarball, with a GitHub build-provenance attestation (a Sigstore bundle), is attached
+# to the GitHub release. Setup and the release steps: RELEASING.md.
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      # write: attach the tarball and its attestation to the release.
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          # No registry-url: setup-node would set a placeholder NODE_AUTH_TOKEN, which gets in
+          # the way of the OIDC exchange.
+          node-version-file: .nvmrc
+      # `npm stage` needs npm 11.21.0 or later; pinned to one exact version.
+      - run: npm install -g npm@11.21.2
+      - name: The release tag names the package version
+        # The tag is read from the environment, never interpolated into the script.
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "package.json version is not plain semver"; exit 1; }
+          test "${GITHUB_REF_NAME}" = "v${version}" || { echo "the tag is not v${version}"; exit 1; }
+          grep -q "export const version = \"${version}\";" src/index.ts || { echo "src/index.ts version is not ${version}"; exit 1; }
+      - run: npm ci
+      - run: npm audit signatures
+      - run: npm audit --omit=dev
+      - run: npm run check:spec
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:package
+      - name: Pack once
+        id: pack
+        run: |
+          file="$(npm pack --ignore-scripts --silent)"
+          echo "file=${file}" >> "$GITHUB_OUTPUT"
+          sha256sum "${file}"
+      - name: Attest the tarball's build provenance
+        id: attest
+        # v4.2.2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: ${{ steps.pack.outputs.file }}
+      - name: Stage the release
+        # Trusted publishing needs no token. NPM_TOKEN exists only if npm refused to configure
+        # a trusted publisher before the package's first version: a granular token, scoped to
+        # this package, deleted once 1.0.0 is staged (RELEASING.md).
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
+          fi
+          # The tarball just packed and attested, so npm and the release carry the same bytes.
+          npm stage publish --ignore-scripts "./${TARBALL}"
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL: ${{ steps.pack.outputs.file }}
+      - name: Attach the tarball and its attestation to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARBALL: ${{ steps.pack.outputs.file }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "${BUNDLE}" "${TARBALL}.sigstore.json"
+          gh release upload "${GITHUB_REF_NAME}" "${TARBALL}" "${TARBALL}.sigstore.json"

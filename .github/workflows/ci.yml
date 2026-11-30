@@ -1,0 +1,43 @@
+# Every check a reviewer can run locally, on every push and pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # package.json engines: >=22. 24 is .nvmrc, the version releases are published with.
+        node: ["22", "24"]
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - name: "Dependencies: registry signatures and provenance attestations"
+        run: npm audit signatures
+      - name: "Dependencies: no known vulnerability in what the package ships"
+        run: npm audit --omit=dev
+      - name: "Dependencies: no high or critical one in the toolchain"
+        run: npm audit --audit-level=high
+      - run: npm run check:spec
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:package
+      - name: The packed contents
+        run: npm pack --dry-run
