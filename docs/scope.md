@@ -72,8 +72,8 @@ The library doesn't do any of the following. The integration owns them:
 - **Isolating key custody:** where the account key lives (iframe, web worker, separate origin, native process), the channel between contexts, and which context may receive which team's keys. See [Key custody](#key-custody).
 - **Delivering links:** carrying link-share keys, inbox public keys and invite links (which carry the team's anchor and an invite seed, D-68) to the people who use them, without a redirect its server answers on the way.
 - **Protecting share links** (D-22). A share link is the key to its item. On the page that opens it:
-  - read the key from the fragment and remove it at once (`takeLinkKey()` does both in a browser);
-  - load no third-party scripts, analytics or error tracking, and never log the page address;
+  - read the key from the fragment and remove it at once (`takeLinkKey()` does both in a browser), unless the page must survive a reload: `takeLinkKey({ keep: true })` leaves a valid key in the address, where copying the address forwards it (D-22);
+  - load no third-party scripts, analytics or error tracking, and never log or send the page address (for as long as the page is open, when the key stays in it);
   - set a strict Content Security Policy and `Referrer-Policy: no-referrer`;
   - reveal only after an explicit click, so link scanners don't trigger or use up views;
   - avoid sending share links from the integration's own server, which would then see the key (TH-23).
@@ -99,7 +99,7 @@ The library reaches the outside world only through these interfaces. An integrat
 
 Randomness is not an interface: the library always uses the platform's cryptographically secure random generator (through libsodium).
 
-An optional browser adapter, `crypto-convoy/browser`, implements `LocalKeyStore` with IndexedDB and a non-extractable WebCrypto key (D-08), and offers `takeLinkKey()`, which reads a key from the URL fragment, validates it and removes it from the address bar and the current history entry (D-22). It ships with the library but outside the core, which stays platform-neutral (browser, Node, workers).
+An optional browser adapter, `crypto-convoy/browser`, implements `LocalKeyStore` with IndexedDB and a non-extractable WebCrypto key (D-08), and offers `takeLinkKey()`, which reads a key from the URL fragment, validates it and removes it from the address bar and the current history entry, unless asked to keep it (D-22). It ships with the library but outside the core, which stays platform-neutral (browser, Node, workers).
 
 A testing kit, `crypto-convoy/testing`, provides an in-memory `RecordStore` that applies every server rule of protocol §11 (key records only), a fake OPRF server, an in-memory `LocalKeyStore` and a fixed clock (D-24). The exact contracts of the four interfaces are in protocol §12.
 

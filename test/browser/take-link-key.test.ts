@@ -1,4 +1,4 @@
-/** takeLinkKey (§3.5, D-22): the fragment is read, validated, and removed from the address bar and history. */
+/** takeLinkKey (§3.5, D-22): the fragment is read, validated, and removed from the address bar and history, unless a valid key is kept. */
 import { describe, expect, it } from "vitest";
 import { takeLinkKey } from "../../src/browser/index.js";
 
@@ -24,6 +24,18 @@ describe("takeLinkKey", () => {
     const b = browser(`https://app.example/s#${value}`);
     expect(() => takeLinkKey(b)).toThrow(expect.objectContaining({ code }));
     expect(b.calls).toHaveLength(1);
+  });
+
+  it("with keep, returns a valid key and leaves the address as it is", () => {
+    const b = browser(`https://app.example/s/team-1/item-1#${key}`);
+    expect(takeLinkKey({ ...b, keep: true })).toBe(key);
+    expect(b.calls).toEqual([]);
+  });
+
+  it("with keep, still removes an invalid value", () => {
+    const b = browser("https://app.example/s#1abc");
+    expect(() => takeLinkKey({ ...b, keep: true })).toThrow(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+    expect(b.calls).toEqual([[{ page: 1 }, "", "https://app.example/s"]]);
   });
 
   it("returns null and touches nothing without a fragment", () => {

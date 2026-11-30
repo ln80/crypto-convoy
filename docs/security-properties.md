@@ -61,7 +61,7 @@ Developers, testers, reviewers, auditors.
 
 Property: every record the library sends to the server is either public (public keys, signatures), or encrypted under a key the server never receives in clear. The server can't decrypt any item, team key, member key or account key from what it stores, sees or relays.
 
-Limit: a link value isn't a record. A share link or inbox link that the integration's server sends itself, or that an email security service rewrites, gives that server or service the key it carries (TH-21, TH-23).
+Limit: a link value isn't a record. A share link or inbox link that the integration's server sends itself, or that an email security service rewrites, gives that server or service the key it carries (TH-21, TH-23). A page that keeps the key in its address (D-22) leaves it to the page's scripts and to a copied address (TH-23).
 
 Assumptions: AS-01, AS-02.
 
