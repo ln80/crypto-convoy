@@ -249,11 +249,14 @@ Problem: a share link is a bearer capability: whoever holds the full URL can dec
 
 Decision: in v1, the link carries the item key, as encoded by `encodeLinkKey`. The integration protects the link with a short checklist ([scope.md](scope.md#what-the-integration-does)). The browser adapter offers `takeLinkKey()`, which reads the key from the fragment, validates it, and removes it from the address bar and the current session-history entry. The browser's own history may keep the full address (review 057 D).
 
+Amended (plan 045, review 084): `takeLinkKey({ keep: true })` leaves a valid key in the address, so a link page survives a reload (an invalid value is still removed). The integration chooses it per page. The key then stays readable by the page's scripts, visible on screen and in session restore, and part of any address the user copies, for as long as the page is open; the risk is lower for an inbox link (submissions only, TH-31) than for a share link (the item, TH-23).
+
 Rejected for v1, recorded for later:
 - **Per-share keys:** the link carries a share secret that unwraps the item key, so each link is a separate, deletable record and the item key never leaves the team.
 - **Split keys:** the share key is derived from the link secret and a second factor sent through another channel, either a random code or a passcode (hardened with Argon2id or the PIN OPRF). A leaked link alone then decrypts nothing.
+- **Keeping the key in `sessionStorage` to survive a reload** (plan 045): it writes the key to storage that every script on the origin reads, and outlives the tab's page.
 
-Consequence: no new record or mechanism in v1. Leaked links are covered by the integration's controls (expiry, view limits, server-side checks) and accepted in TH-23.
+Consequence: no new record or mechanism in v1. Leaked links are covered by the integration's controls (expiry, view limits, server-side checks) and accepted in TH-23. An integration that keeps the key in the address states it, and keeps every script that reads the address off that page for as long as it is open.
 
 ## D-23: Expected failures are thrown as typed errors
 
