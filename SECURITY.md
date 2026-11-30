@@ -11,7 +11,12 @@ The design is documented, and a report is easiest to act on when it names what i
 
 ## Supported versions
 
-No version has been released. Security fixes go to the `main` branch.
+| Version | Security fixes |
+| --- | --- |
+| 1.x | Yes |
+| < 1.0 | Never released |
+
+Fixes land on `main` and ship in the next 1.x release.
 
 ## Reporting a vulnerability
 
@@ -41,6 +46,6 @@ Fixes are published as GitHub security advisories on this repository. Once relea
 
 ## Support limitations
 
-- crypto-convoy is pre-release and has had **no independent security audit**. The protocol has been reviewed internally, and parts of it are checked by Tamarin models (`formal/`), but neither of these is an audit.
+- crypto-convoy has had **no independent security audit, paid or unpaid**. Its protocol reviews were run by the maintainer with AI coding agents ([the ledger](.agents/reviews/ledger.md)). Parts of it are checked by Tamarin models (`formal/`). Neither of these is an audit.
 - The library's guarantees hold only when the integration meets its duties ([docs/scope.md](docs/scope.md), [docs/integration.md](docs/integration.md)). A flaw in an application built on crypto-convoy belongs to that application.
 - Vulnerabilities in libsodium, `@noble/curves` or `@scure/bip39` go to those projects. Report them here as well if crypto-convoy uses the affected function in a way that matters.

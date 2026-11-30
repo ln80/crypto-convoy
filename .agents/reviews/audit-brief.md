@@ -2,7 +2,7 @@
 
 Where an external audit of crypto-convoy should spend its time: the areas the project's own checks covered least. Kept by the [protocol-review](../skills/protocol-review/SKILL.md) workflow. A review that leaves an area unchecked, or a model that leaves a case out, adds it here; an area an audit or a deeper review covers leaves, with where it was covered.
 
-**Status:** no audit engaged (2026-11-28). Freeze candidate again since reviews 075 and 076 (the stop rule as the user read it after review 076). The formal models (plan 027, review 042) predate D-68, D-69 and plans 033 to 041: check them against the current protocol before the audit. The audit is the last step before the first release freezes the vectors (§13). Until then, the cheaper steps at the end lower the risk, not replace the audit.
+**Status:** no audit engaged (2026-11-29). By the user's decision (2026-11-29), 1.0.0 is released before an audit, as the README and SECURITY.md state, and the vectors freeze with it (§13). The audit stays open and welcome: a finding after 1.0.0 is fixed with a new record or suite version, readers first. Independent reviewers start from this file, guided by the README's "Reviewing crypto-convoy". Freeze candidate since reviews 075 and 076; the formal models were re-run and extended by plan 044 (review 082).
 
 ## What the project has already checked
 
@@ -92,6 +92,6 @@ None replaces an audit; each narrows what it must find.
 - **A second implementation** of the vectors: doconvoy's Go key store already reads some records; checking every vector there catches encoding ambiguity (area 2).
 - **Line-by-line `change` reviews** of `stream.ts` and `cc1`: done in review 083 (areas 1, 3).
 - **A race test harness** that interleaves two clients' calls on one store (area 6).
-- **Funded audits for open-source security software** exist (for example OSTIF, the Open Technology Fund's Red Team Lab, NLnet's NGI funds); check their current terms if the library is published as open source.
+- **Funded audits for open-source security software** exist (for example OSTIF, the Open Technology Fund's Red Team Lab, NLnet's NGI funds); check their current terms: the library is published under AGPL-3.0-or-later, an OSI-approved license.
 
 When an audit is scheduled, give the auditor this file, `docs/`, `src/`, `test/`, `formal/` and the ledger, and ask for findings rated with the [severity rubric](../skills/protocol-review/SKILL.md#severity-rubric).
