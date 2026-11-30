@@ -53,4 +53,4 @@ Residuals that need the same missing mechanism are grouped and point to it, inst
 
 ## Exit
 
-The goal is a freeze: two clean reviews (the [stop rule](../skills/protocol-review/SKILL.md#stop-rule)), a formal model of the core flows, an external audit, then frozen vectors. Prefer work that moves there over another round on an accepted corner.
+The goal is a freeze: two clean reviews (the [stop rule](../skills/protocol-review/SKILL.md#stop-rule)), a formal model of the core flows, then frozen vectors. By the user's decision (2026-11-29), v1 froze with the 1.0.0 release before an external audit; the audit stays welcome, and what it finds becomes new versions. Prefer work that moves there over another round on an accepted corner.

@@ -1005,7 +1005,7 @@ A write that a server rule refuses (write-once, current version, the expected ac
 
 ## 13. Test vectors
 
-Frozen JSON files under `test/vectors/`, each with inputs (including fixed random values), intermediate values and outputs. A change to a released vector means stored data would break. Protocol v1 isn't released yet: `item.v1.json` and `submission.v1.json` were regenerated for D-26, `team-key.v1.json`, `recovery-key.v1.json` and `link.v1.json` for D-33, D-34, D-37 and D-38, `team-key.v1.json` again for D-46, and `transfer.v1.json` for D-48, before the first release; they are frozen from then on.
+Frozen JSON files under `test/vectors/`, each with inputs (including fixed random values), intermediate values and outputs. A change to a released vector means stored data would break. Protocol v1 is released with the library's 1.0.0. Before it, `item.v1.json` and `submission.v1.json` were regenerated for D-26, `team-key.v1.json`, `recovery-key.v1.json` and `link.v1.json` for D-33, D-34, D-37 and D-38, `team-key.v1.json` again for D-46, and `transfer.v1.json` for D-48; every vector is frozen from 1.0.0 on.
 
 | File | Covers |
 | --- | --- |
