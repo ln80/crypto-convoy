@@ -1,0 +1,25 @@
+# Weekly update pull requests for npm dependencies and for the pinned GitHub Actions.
+# Runtime dependencies are pinned to exact versions: each update is reviewed as a change to
+# what the package ships (AGENTS.md, the dependency allowlist).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dev-minor-and-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /formal
+    schedule:
+      interval: weekly

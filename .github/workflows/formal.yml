@@ -1,0 +1,33 @@
+# The Tamarin models (formal/): every lemma as formal/expected.json says, every mutation caught.
+# About ten minutes, so it runs when the models change, weekly, and on demand.
+name: Formal models
+
+on:
+  push:
+    branches: [main]
+    paths: [formal/**, scripts/check-formal.mjs]
+  pull_request:
+    paths: [formal/**, scripts/check-formal.mjs]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tamarin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - name: Build the pinned Tamarin image
+        run: docker build --platform linux/amd64 -t crypto-convoy-tamarin:1.12.0 formal
+      - run: npm run check:formal
