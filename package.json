@@ -1,8 +1,24 @@
 {
   "name": "crypto-convoy",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "description": "End-to-end encrypted team storage: account keys, team keys shared through an untrusted server, encrypted items, link shares and inboxes.",
+  "keywords": [
+    "end-to-end-encryption",
+    "e2ee",
+    "encryption",
+    "libsodium",
+    "team",
+    "key-management"
+  ],
+  "homepage": "https://github.com/ln80/crypto-convoy#readme",
+  "bugs": {
+    "url": "https://github.com/ln80/crypto-convoy/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ln80/crypto-convoy.git"
+  },
+  "author": "Reda Laanait",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -26,7 +42,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "SECURITY.md"
   ],
   "sideEffects": false,
   "scripts": {
@@ -61,11 +78,20 @@
     "vitest": "^5.0.5"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "@noble/curves": "2.4.0",
     "@scure/bip39": "2.4.0",
     "libsodium-wrappers-sumo": "0.8.4"
+  },
+  "overrides": {
+    "@microsoft/api-extractor": {
+      "minimatch": "11.0.9"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }
