@@ -4,7 +4,7 @@
  */
 
 /** Package version. */
-export const version = "0.0.0";
+export const version = "1.0.0";
 
 export { createVault, type DeviceEntry, type RekeyReport, type Vault, type VaultOptions, type VaultStatus, type VaultWarning } from "./account/vault.js";
 export type { AccessState, Member, TeamSession } from "./team/session.js";
