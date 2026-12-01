@@ -1,10 +1,15 @@
 # crypto-convoy
 
+[![npm](https://img.shields.io/npm/v/@ln80/crypto-convoy)](https://www.npmjs.com/package/@ln80/crypto-convoy)
+[![CI](https://github.com/ln80/crypto-convoy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ln80/crypto-convoy/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ln80/crypto-convoy/badge)](https://scorecard.dev/viewer/?uri=github.com/ln80/crypto-convoy)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+
 End-to-end encrypted team storage. The service that stores your data can hide it or refuse it. It cannot read it, add a reader, or appoint an owner: your software checks that, not the service.
 
 | | |
 | --- | --- |
-| **Version** | 1.0.0, protocol v1. Stored formats and test vectors are frozen from this release. |
+| **Version** | 1.x, protocol v1. Stored formats and test vectors are frozen from 1.0.0. |
 | **Audit** | **No independent security audit, paid or unpaid, has been done.** |
 | **Reviews so far** | 84 internal protocol reviews before 1.0.0, all run by the maintainer with AI coding agents, some with fresh-context AI reviewers. None is an independent human review. Every finding and every accepted risk is public: [the ledger](.agents/reviews/ledger.md). |
 | **Formal models** | Six Tamarin models of selected flows, each with mutations that must break it. They rest on stated abstractions and don't cover everything ([formal/README.md](formal/README.md)). |
