@@ -183,7 +183,7 @@ The server side of PIN hardening (§5.1, SP-08):
 
 ## LocalKeyStore and Clock
 
-- In browsers, use `createIndexedDbLocalKeyStore()` from `crypto-convoy/browser` (§3.7). Elsewhere, keep the device key in the platform's secure storage, and make every value that can't be read back an error, never an empty result. Make the account key version and anchor setters advance only, comparing and writing in one step for every context that shares the store (protocol §12, review 057 B). The browser adapter's protection ends at the browser profile: its files, a backup or disk image of them, open the store (§3.7).
+- In browsers, use `createIndexedDbLocalKeyStore()` from `@ln80/crypto-convoy/browser` (§3.7). Elsewhere, keep the device key in the platform's secure storage, and make every value that can't be read back an error, never an empty result. Make the account key version and anchor setters advance only, comparing and writing in one step for every context that shares the store (protocol §12, review 057 B). The browser adapter's protection ends at the browser profile: its files, a backup or disk image of them, open the store (§3.7).
 - `Clock.now()` returns Unix seconds. Timestamps are informative only (TH-35).
 
 ## A server written without libsodium

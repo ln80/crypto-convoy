@@ -18,15 +18,15 @@ Three entry points:
 
 | Import | For |
 | --- | --- |
-| `crypto-convoy` | The account vault, team sessions, transfers between contexts, the link client, errors and the interface types |
-| `crypto-convoy/browser` | `createIndexedDbLocalKeyStore()` and `takeLinkKey()` |
-| `crypto-convoy/testing` | An honest in-memory key store, a fake OPRF server, a memory key store and a clock, for your tests |
+| `@ln80/crypto-convoy` | The account vault, team sessions, transfers between contexts, the link client, errors and the interface types |
+| `@ln80/crypto-convoy/browser` | `createIndexedDbLocalKeyStore()` and `takeLinkKey()` |
+| `@ln80/crypto-convoy/testing` | An honest in-memory key store, a fake OPRF server, a memory key store and a clock, for your tests |
 
 ### Quick start
 
 ```ts
-import { createVault } from "crypto-convoy";
-import { FakeOprfServer, MemoryLocalKeyStore, MemoryRecordStore } from "crypto-convoy/testing";
+import { createVault } from "@ln80/crypto-convoy";
+import { FakeOprfServer, MemoryLocalKeyStore, MemoryRecordStore } from "@ln80/crypto-convoy/testing";
 
 const keyStore = new MemoryRecordStore();   // in production: your RecordStore over your key store API
 const local = new MemoryLocalKeyStore();    // in a browser: createIndexedDbLocalKeyStore()

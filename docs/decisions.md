@@ -95,7 +95,7 @@ Consequence: no backfill and no cleanup job. Access to history is all or nothing
 
 Status: Accepted.
 
-Decision: `crypto-convoy/browser` implements device storage with IndexedDB and a non-extractable WebCrypto key. The core depends only on the `LocalKeyStore` interface. The stored format, and why it uses WebCrypto's AES-GCM rather than the suite, is in protocol §3.7.
+Decision: `@ln80/crypto-convoy/browser` implements device storage with IndexedDB and a non-extractable WebCrypto key. The core depends only on the `LocalKeyStore` interface. The stored format, and why it uses WebCrypto's AES-GCM rather than the suite, is in protocol §3.7.
 
 ## D-09: Items are signed by their author
 
@@ -276,7 +276,7 @@ Status: Accepted.
 
 Problem: integrations need an honest server to test against, and a server implementation (in any language) needs a precise statement of the server contract. Both otherwise get written from prose, and drift.
 
-Decision: `crypto-convoy/testing` ships an in-memory `RecordStore` that applies every rule of protocol §11, a fake OPRF server (RFC 9497 POPRF, one key pair per key id and one total budget per account, D-53), an in-memory `LocalKeyStore` and a fixed clock. The tamper hooks used by the library's own adversarial tests stay outside the package.
+Decision: `@ln80/crypto-convoy/testing` ships an in-memory `RecordStore` that applies every rule of protocol §11, a fake OPRF server (RFC 9497 POPRF, one key pair per key id and one total budget per account, D-53), an in-memory `LocalKeyStore` and a fixed clock. The tamper hooks used by the library's own adversarial tests stay outside the package.
 
 Rejected: keeping the fakes in the test folder only. Each integration would write its own, with weaker rules.
 
