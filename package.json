@@ -69,7 +69,7 @@
     "@fast-check/vitest": "^0.5.0",
     "@microsoft/api-extractor": "^7.59.4",
     "@types/libsodium-wrappers-sumo": "0.7.8",
-    "@types/node": "^22.10.1",
+    "@types/node": "^26.6.11",
     "fake-indexeddb": "6.2.6",
     "fast-check": "^4.10.2",
     "typescript": "~5.9.3",
