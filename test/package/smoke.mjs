@@ -1,8 +1,8 @@
 // Runs the built package as a consumer would: no test setup, no source files.
 // `npm run test:package` after `npm run build`.
-import { createLinkClient, createTeamKeyReceiver, createVault } from "crypto-convoy";
-import { FakeOprfServer, MemoryLocalKeyStore, MemoryRecordStore } from "crypto-convoy/testing";
-import { takeLinkKey } from "crypto-convoy/browser";
+import { createLinkClient, createTeamKeyReceiver, createVault } from "@ln80/crypto-convoy";
+import { FakeOprfServer, MemoryLocalKeyStore, MemoryRecordStore } from "@ln80/crypto-convoy/testing";
+import { takeLinkKey } from "@ln80/crypto-convoy/browser";
 
 const server = new MemoryRecordStore();
 const keys = new MemoryLocalKeyStore();

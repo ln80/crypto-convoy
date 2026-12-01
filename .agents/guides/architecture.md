@@ -17,8 +17,8 @@ src/
   account/          the account vault (§5): unlock methods, devices, rotation, member-key custody
   team/             the team session (§6): chain verification, anchors, grants, rotation, owners
   content/          items, link shares, inboxes, submissions (§7)
-  browser/          optional adapter, published as `crypto-convoy/browser`: IndexedDB LocalKeyStore, takeLinkKey()
-  testing/          testing kit, published as `crypto-convoy/testing` (D-24): honest store, fake OPRF, memory key store, clock
+  browser/          optional adapter, published as `@ln80/crypto-convoy/browser`: IndexedDB LocalKeyStore, takeLinkKey()
+  testing/          testing kit, published as `@ln80/crypto-convoy/testing` (D-24): honest store, fake OPRF, memory key store, clock
 ```
 
 Rules of the layout:

@@ -137,22 +137,22 @@ npm audit signatures
 In a project that depends on crypto-convoy, this checks the registry signature and provenance attestation of every installed package, this one included. Each GitHub release also carries the same tarball, with a GitHub build-provenance attestation (`.sigstore.json`). To check that a tarball came from this repository's workflow:
 
 ```bash
-gh attestation verify crypto-convoy-1.0.0.tgz --repo ln80/crypto-convoy
+gh attestation verify ln80-crypto-convoy-1.0.0.tgz --repo ln80/crypto-convoy
 ```
 
-To compare the package with the source, build the release's tag (`git checkout v1.0.0 && npm ci && npm run build`) and compare `dist/` with the tarball you get from `npm pack crypto-convoy@1.0.0`.
+To compare the package with the source, build the release's tag (`git checkout v1.0.0 && npm ci && npm run build`) and compare `dist/` with the tarball you get from `npm pack @ln80/crypto-convoy@1.0.0`.
 
 ## Using it
 
 | Import | For |
 | --- | --- |
-| `crypto-convoy` | The account vault, team sessions, and link handling |
-| `crypto-convoy/browser` | Device storage and reading a key from a link |
-| `crypto-convoy/testing` | An in-memory server, for tests |
+| `@ln80/crypto-convoy` | The account vault, team sessions, and link handling |
+| `@ln80/crypto-convoy/browser` | Device storage and reading a key from a link |
+| `@ln80/crypto-convoy/testing` | An in-memory server, for tests |
 
 ```ts
-import { createVault } from "crypto-convoy";
-import { FakeOprfServer, MemoryLocalKeyStore, MemoryRecordStore } from "crypto-convoy/testing";
+import { createVault } from "@ln80/crypto-convoy";
+import { FakeOprfServer, MemoryLocalKeyStore, MemoryRecordStore } from "@ln80/crypto-convoy/testing";
 
 const keyStore = new MemoryRecordStore();
 const local = new MemoryLocalKeyStore();
