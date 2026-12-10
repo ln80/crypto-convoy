@@ -956,3 +956,22 @@ Rejected:
 - A secret carried in the link that each submission proves: the server needs it to build the links it sends, so it can prove too; a record type and a check for no gain where the server delivers links.
 
 Consequence: anyone holding the inbox public key, senders and the server alike, can submit, under any id. An integration that attributes a submission to a person (the client a request was sent to) does so on its own evidence, never the library's; keeping submission records and parts write-once in its content store stops a genuine one being replaced, against an honest store. Links the server never sees keep their confidentiality (SP-14): sealing to a key isn't reading.
+
+## D-70: The recovery phrase can unlock without writing
+
+Status: Accepted. Design review: `.agents/reviews/085-design-read-only-phrase-unlock.md`.
+
+Problem: an integration may hand a user their own encrypted data and key records to read with no server, for example an export kept in case the service stops. The phrase is the account's offline root of trust (D-33), but its only unlock, `recover`, registers the device and sets a new PIN: the PIN needs the server's evaluation (§5.1), and neither write has anywhere to go offline.
+
+Decision: one phrase path in §5.4. `unlockWithPhrase(phrase)` opens the recovery wrap and stops once the vault holds the account key: no device registered, no PIN set, nothing written to the key store. `recover` is the same, then registers the device and sets a PIN. Both use the key derived from the typed phrase, never the one the recovery wrap names, and report a mismatch (D-56); both wipe derived keys. Operations run after it are those of any open vault.
+
+Rejected:
+- `recover` with no OPRF settings, ignoring the PIN error that follows the unlock: unlocked by accident, not by contract.
+- A vault that refuses every write after this unlock: whoever has the phrase can call `recover`, or open the wrap with their own code, so it protects against nothing; it adds a mode to every operation.
+
+Consequence: nothing for existing integrations; the phrase opens nothing it didn't open before (SP-19, TH-11): `recover`'s device and PIN writes were never a detection a property relies on, and a thief with their own code skips them. An integration's online unlock keeps using `recover`, `unlockWithPin` or `unlock`. One that hands out records to read offline must know, and tell its users, three things:
+- **No history.** Read with fresh in-memory local stores, the vault is a device with no stored state: whoever holds the records can give an older copy, an older account key version's wraps or an older team chain, and the reader shows that older state with no report (SP-19 Limit, TH-05). Reading with the user's own persisted local stores instead refuses an export older than what the device has seen (`STALE_VERSION`, `rollback`) and advances them.
+- **No write-once store.** A submission is bound to its inbox and id, not to a sender (D-69), and the inbox public key is in the records: whoever holds them can seal a replacement under the same id. Attribution (who sent it, which answer is the latest) is the integration's metadata, as online, and offline nothing makes it write-once.
+- **The phrase of the time.** The records open with the phrase current when they were handed out. After replacing a leaked phrase (D-45), earlier copies still open with the old one: the user deletes them and makes new ones.
+
+Warnings that name an online remedy (`recovery-key-mismatch`, `rekey-needed`, `foreign-member-keys`) can't be acted on offline; a reader need not show them.

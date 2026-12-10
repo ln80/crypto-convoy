@@ -340,6 +340,12 @@ Freeze candidate when two reviews in a row, in different modes, at least one `ad
 | 084-D | Missing threat | Medium | Accepted | A copied page address carries a kept key (TH-23, SP-01 Limit, plan 045) |
 | 084-E | Hardening | Low–medium | Accepted | Per-page choice; D-22 states inbox versus share exposure (plan 045) |
 | 084-F | Product | Low | Accepted | One-time links: a reload spends a view or is refused, server-side (plan 045) |
+| 085-A | Missing threat | Medium | Accepted | Offline records have no write-once store: a submission can be replaced under its id; attribution is the integration's (D-70) |
+| 085-B | Missing threat | Medium | Accepted | Records handed out open with the phrase of their time; delete them after replacing a leaked phrase (D-70) |
+| 085-C | Overclaim | Low | Fixed | SP-07 claim for a reader with fresh local stores replaced by the SP-19 Limit, team chain included (D-70) |
+| 085-D | Spec gap | Low | Fixed | Persisted local stores refuse an older export (D-70) |
+| 085-E | Product | Low | Fixed | Online-only warnings need not be shown offline (D-70) |
+| 085-F | Simplification | — | Fixed | One phrase path in §5.4; no `commit` duty |
 
 ## Residuals
 
@@ -408,5 +414,7 @@ Accepted or partly mitigated risks, from the threat model's dispositions and the
 | TH-38, TH-04 | A4 with A2 | A removed owner makes an invite anchored below the removal at any time; the join is proven in the fork (review 073 F) | Tickets bind no version; telling a fork apart needs a root above the removal | Key transparency |
 | §11 | A5 or A11 with an integration server parsing JSON differently | Non-canonical JSON numbers (`1.0000000000000001`, `-0`, `1e0`) index a record under one identity while clients read another: `context_mismatch` (review 073 G2) | Fails closed; the canonical bytes are unchanged | — |
 | SP-09, SP-26 | Two devices of the account, A2 widening the window | A write at the old version in a rotation's last round trip, or a window the server makes, is archived by the switch: a credential change undone, a team's wrap lost (review 073 C) | Closing it needs a server compare-and-set on the account's records, rejected for its cost (the user's decision, plan 041); credential changes before that round trip stop the rotation | A server contract rule with an account revision |
+| D-69, D-70 | Whoever holds records handed out offline | A submission replaced under its id by anyone holding the inbox public key; the integration's metadata names the sender (review 085 A) | No write-once store offline; attribution was always the integration's (D-69) | A sender signature on submissions |
+| D-45, D-70 | A8 with an earlier copy | Records handed out before a leaked phrase was replaced still open with it (review 085 B) | The copy is sealed to the phrase of its time; the user deletes it | — |
 
 Out of scope or by design, not revisited: TH-16, TH-26, TH-27, TH-28, TH-35. (TH-31 has a row since review 049 A.)
