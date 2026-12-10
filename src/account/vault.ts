@@ -384,7 +384,8 @@ export class Vault {
 
   /**
    * Unlocks with the recovery phrase alone, for reading with no server (§5.4, D-70): no device
-   * registration, no PIN, nothing written to the key store. The same checks as `recover`.
+   * registration, no PIN, nothing written to the record store; the local stores still advance the
+   * account key version they accept. The same checks as `recover`.
    * Throws `RECOVERY_NOT_SET_UP`, `WRONG_CREDENTIAL`, `STALE_VERSION`, `TRUST_FAILURE` (`rollback`).
    */
   async unlockWithPhrase(phrase: string): Promise<void> {
