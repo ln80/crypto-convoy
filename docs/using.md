@@ -79,7 +79,7 @@ When you hand users their key records and encrypted content to read offline, ser
 ```ts
 const local = new MemoryLocalKeyStore();                     // fresh: a device with no stored state
 const vault = await createVault({ store: exportStore, oprf: noOprf, deviceKeys: local, anchors: local }, accountId);
-await vault.unlockWithPhrase(phrase);                        // no device, no PIN, nothing written
+await vault.unlockWithPhrase(phrase);                        // no device, no PIN, no record written
 const team = await vault.openTeam(teamId);
 const opened = await team.openSubmission(inboxId, submissionId, record);
 ```

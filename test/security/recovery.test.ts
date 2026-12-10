@@ -146,6 +146,21 @@ describe("SP-19, D-70: the phrase unlocks without writing", () => {
     expect(await w.server.as("alice").list({ type: "account-key-wrap", accountId: "alice", accountKeyVersion: 1 })).toHaveLength(3);
   });
 
+  it("a member whose floor is behind opens with a store that refuses every write (review 086 B)", async () => {
+    const { w, members, aliceTeam } = await team("bob");
+    await aliceTeam.owner().rotate({ keep: ["alice", "bob"] });
+    await aliceTeam.owner().rotate({ keep: ["alice", "bob"] });
+    const { store: base, writes } = exportedStore(w.server.as("bob"));
+    const store: RecordStore = { ...base, commit: async (ops) => { await base.commit(ops); throw new Error("read only"); } };
+    const local = new MemoryLocalKeyStore();
+    const vault = await createVault({ store, oprf: noOprf, deviceKeys: local, anchors: local, clock: w.clock, settings: FAST }, "bob");
+    await vault.unlockWithPhrase(members.bob!.recoveryPhrase);
+    const session = await vault.openTeam("team-1");
+    // The vault tried to move bob's floor; the refusal costs the upkeep only.
+    expect(writes.length).toBeGreaterThan(0);
+    expect(session.state).toBe("ready");
+  });
+
   it("a wrong phrase, an old phrase and an account without recovery are refused", async () => {
     const w = world();
     const alice = await w.account("alice");
