@@ -1,6 +1,6 @@
 {
   "name": "@ln80/crypto-convoy",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "End-to-end encrypted team storage: account keys, team keys shared through an untrusted server, encrypted items, link shares and inboxes.",
   "keywords": [
     "end-to-end-encryption",
