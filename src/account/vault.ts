@@ -367,29 +367,8 @@ export class Vault {
    * A recovery wrap naming another key than the phrase's is reported (`recovery-key-mismatch`, D-56).
    */
   async recover(phrase: string, newPin: string): Promise<void> {
-    const { suite } = this.#ports;
     const locks = this.#locks;
-    const version = await this.#requireVersion();
-    const read = await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: version, method: "recovery" });
-    if (read.state === "absent") throw new ConvoyError("RECOVERY_NOT_SET_UP");
-    if (read.state === "unreadable") throw new ConvoyError("WRONG_CREDENTIAL");
-    const { wrap } = read;
-    const { recoveryKey, signing } = deriveRecoveryKeys(suite, this.accountId, phrase);
-    let key: Uint8Array;
-    try {
-      key = openAccountKeyWrap(wrap, recoveryKey);
-      // Another key than this phrase's, or one that can't be read: reported, never refused, so `secureAccount` can repair it (§4.1, D-56).
-      let stored: Uint8Array | null = null;
-      try {
-        stored = openRecoveryPublicKey(wrap, key);
-      } catch (error) {
-        if (!isConvoyError(error)) throw error;
-      }
-      if (stored === null || !suite.equal(stored, signing.publicKey)) this.#recoveryMismatch = true;
-    } finally {
-      suite.wipe(recoveryKey, signing.secretKey);
-    }
-    const account = { accountId: this.accountId, version, key };
+    const account = await this.#openRecoveryWrap(phrase);
     // Until the vault holds it, a failure wipes the opened key (review 057 E).
     try {
       const { ops, device } = await this.#registration(account);
@@ -397,10 +376,26 @@ export class Vault {
       await this.#keepDevice(device);
       await this.#open(account, locks);
     } catch (error) {
-      suite.wipe(key);
+      this.#ports.suite.wipe(account.key);
       throw error;
     }
     await this.changePin(newPin, { phrase });
+  }
+
+  /**
+   * Unlocks with the recovery phrase alone, for reading with no server (§5.4, D-70): no device
+   * registration, no PIN, nothing written to the key store. The same checks as `recover`.
+   * Throws `RECOVERY_NOT_SET_UP`, `WRONG_CREDENTIAL`, `STALE_VERSION`, `TRUST_FAILURE` (`rollback`).
+   */
+  async unlockWithPhrase(phrase: string): Promise<void> {
+    const locks = this.#locks;
+    const account = await this.#openRecoveryWrap(phrase);
+    try {
+      await this.#open(account, locks);
+    } catch (error) {
+      this.#ports.suite.wipe(account.key);
+      throw error;
+    }
   }
 
   /**
@@ -775,6 +770,34 @@ export class Vault {
       await callPort(() => this.#ports.deviceKeys.deleteVaultAnchor(this.accountId, teamId));
     } finally {
       this.#release(account);
+    }
+  }
+
+  /**
+   * Opens the account key at the current version with the phrase (§5.4). The key derived from the
+   * phrase opens it; a stored recovery key that differs, or can't be read, is reported, never refused,
+   * so `secureAccount` can repair it (§4.1, D-56).
+   */
+  async #openRecoveryWrap(phrase: string): Promise<OpenAccount> {
+    const { suite } = this.#ports;
+    const version = await this.#requireVersion();
+    const read = await readWrap(this.#ports, { accountId: this.accountId, accountKeyVersion: version, method: "recovery" });
+    if (read.state === "absent") throw new ConvoyError("RECOVERY_NOT_SET_UP");
+    if (read.state === "unreadable") throw new ConvoyError("WRONG_CREDENTIAL");
+    const { wrap } = read;
+    const { recoveryKey, signing } = deriveRecoveryKeys(suite, this.accountId, phrase);
+    try {
+      const key = openAccountKeyWrap(wrap, recoveryKey);
+      let stored: Uint8Array | null = null;
+      try {
+        stored = openRecoveryPublicKey(wrap, key);
+      } catch (error) {
+        if (!isConvoyError(error)) throw error;
+      }
+      if (stored === null || !suite.equal(stored, signing.publicKey)) this.#recoveryMismatch = true;
+      return { accountId: this.accountId, version, key };
+    } finally {
+      suite.wipe(recoveryKey, signing.secretKey);
     }
   }
 

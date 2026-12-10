@@ -72,6 +72,20 @@ for await (const chunk of opened.partStream(1, () => yourApi.downloadStream(id, 
 
 A link holder gets the key from the fragment (`takeLinkKey()`) and the item's key record from you, by whatever route you choose: `linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord)`.
 
+### Reading with no server: an export the user keeps
+
+When you hand users their key records and encrypted content to read offline, serve the records from a `RecordStore` over the export and unlock with the phrase alone (D-70). The vault may try a write while opening a team (moving the floor): a store that refuses it is fine, the open goes on.
+
+```ts
+const local = new MemoryLocalKeyStore();                     // fresh: a device with no stored state
+const vault = await createVault({ store: exportStore, oprf: noOprf, deviceKeys: local, anchors: local }, accountId);
+await vault.unlockWithPhrase(phrase);                        // no device, no PIN, nothing written
+const team = await vault.openTeam(teamId);
+const opened = await team.openSubmission(inboxId, submissionId, record);
+```
+
+Export every `team-key-version` from 1 and every `member-keys` record of the team: verifying the chain checks each roster entry against its published keys (§4.5). Tell your users what D-70's Consequence lists: an older copy reads as older with no report, a submission can be replaced by whoever holds the inbox's public key so the sender and date are your metadata, and the copy opens with the phrase of its time. Online, keep `recover`: it registers the device and sets a PIN.
+
 ### Key custody: one context or two
 
 The **vault** holds the account key and does only what needs it: setup, unlock, devices, credentials, account rotation, and creating, joining, re-keying and leaving teams. A **team session** holds one team's keys and does everything else.

@@ -532,12 +532,12 @@ Both are derived when the user types the phrase, used for the one operation that
 
 ### 5.4 Unlocking
 
-The account key opens only through one of these three paths (SP-19).
+The account key opens only with one of three credentials: this device, the PIN or the recovery phrase (SP-19).
 
 - **Same device.** Read the `deviceKey` and `deviceId` from `LocalKeyStore`, fetch that device's wrap at the current version, and unwrap. If the wrap is gone (revoked, or removed by a rotation), or can't be read (it doesn't parse, or doesn't open under this device's key, D-58), the device must register again: `DEVICE_NOT_REGISTERED`.
 - **PIN.** Fetch the PIN wrap, derive the `pinKey` (purpose `unlock`), unwrap. Then register the device (§5.5). With no PIN wrap at the current version (after a rotation without a PIN, D-40): `PIN_NOT_SET_UP`, before any server evaluation. A PIN wrap that doesn't parse is `WRONG_CREDENTIAL`, before any evaluation too (D-58).
   - **Upgrade on unlock:** if the wrap's Argon2id cost is below the current writer setting, or its `oprfKeyId` isn't the settings' `writeKeyId`, derive a new `pinKey` from the same PIN (new salt, current settings, purpose `enroll`) and replace the PIN wrap (§5.6). The extra evaluation counts in the account's budget. If only the upgrade fails, the unlock stands and the old wrap is kept; the vault reports it (`pin-upgrade-failed`) and doesn't try the upgrade again in that vault (a new page or a new vault tries once more), so a failing key service never spends an evaluation per unlock.
-- **Recovery phrase.** Fetch the recovery wrap (one that doesn't parse is `WRONG_CREDENTIAL`, D-58), derive the `recoveryKey`, unwrap; a `wrappedRecoveryPublicKey` that isn't the phrase's is reported (§4.1, D-56). Then register the device (§5.5) and set a new PIN (§5.6), the phrase being the current credential. Unlocking with the phrase and registering the device need no server evaluation, so they work even when the PIN budget is used up; only setting the new PIN waits for it. They happen first: if setting the PIN is refused (`PIN_RATE_LIMITED`), the account stays unlocked on this device with its previous PIN wrap. If someone else may have set that PIN, secure the account with the phrase alone (§5.11).
+- **Recovery phrase.** Fetch the recovery wrap (one that doesn't parse is `WRONG_CREDENTIAL`, D-58), derive the `recoveryKey`, unwrap; a `wrappedRecoveryPublicKey` that isn't the phrase's is reported (§4.1, D-56). `unlockWithPhrase` stops here (D-70): the vault holds the account key, as on a device with no stored state, with nothing written to the key store. `recover` goes on: it registers the device (§5.5) and sets a new PIN (§5.6), the phrase being the current credential. Unlocking with the phrase and registering the device need no server evaluation, so they work even when the PIN budget is used up; only setting the new PIN waits for it. They happen first: if setting the PIN is refused (`PIN_RATE_LIMITED`), the account stays unlocked on this device with its previous PIN wrap. If someone else may have set that PIN, secure the account with the phrase alone (§5.11).
 
 ### 5.5 Registering and revoking a device
 
@@ -913,6 +913,7 @@ vault.confirmRecoveryPhrase(phrase, { currentPhrase } | { currentPin }) → { re
 vault.unlock()                            // device; throws DEVICE_NOT_REGISTERED
 vault.unlockWithPin(pin)                  // upgrades an outdated PIN wrap (§5.4); throws PIN_NOT_SET_UP
 vault.recover(phrase, newPin)             // unlocked even if setting the PIN is refused (§5.4)
+vault.unlockWithPhrase(phrase)            // no device, no PIN, no write: reading with no server (§5.4, D-70)
 vault.changePin(newPin, { currentPin } | { phrase })   // D-41; creates the PIN wrap when there is none (D-40)
 vault.listDevices()                       → { deviceId, current }[]   // current: this device (§5.5)
 vault.revokeDevice(deviceId)              // the device can't unlock again; see §5.5

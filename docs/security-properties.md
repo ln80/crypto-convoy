@@ -279,7 +279,7 @@ Limit: on a device with no stored state, a malicious server that kept a **retire
 Assumptions: AS-01, AS-05.
 
 Verification:
-- `test/security/recovery.test.ts`: each authorized path succeeds; revoked device, old phrase and server-only material fail.
+- `test/security/recovery.test.ts`: each authorized path succeeds; revoked device, old phrase and server-only material fail; the phrase unlock without writing opens the account and its teams from a store that only serves records, writes nothing to it while unlocking, refuses a wrong or old phrase, reports a recovery wrap naming another key, and refuses an older account key version on a device that saw a newer one (D-70).
 
 Related threats: TH-11, TH-18.
 
