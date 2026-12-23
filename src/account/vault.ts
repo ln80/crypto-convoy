@@ -33,7 +33,7 @@ import {
   rekeyTeam,
   rekeyTeams,
   samePhrase,
-  teamsWithForeignKeys,
+  teamKeyStates,
   teamsWithOldRecoveryKey,
   type RekeyReport,
 } from "./recovery.js";
@@ -597,11 +597,13 @@ export class Vault {
       // Added to the others, never instead of them: a session can delete the recovery wrap, and must not
       // hide a theft signal that way (review 061 C).
       if (!recovery.present) warnings.unshift({ code: "recovery-not-set-up", teamIds: [], action: "beginRecoverySetup" });
-      const foreign = await teamsWithForeignKeys(this.#ports, account);
+      const teams = await teamKeyStates(this.#ports, account);
+      const foreign = teams.filter((team) => team.foreign).map((team) => team.teamId);
       // A team whose keys fail is answered with secureAccount, not rekey: listed once, under foreign keys (D-58).
       // With a stored key that can't be read, which teams carry it can't be told: the mismatch is reported instead (D-56).
       if (recovery.key) {
-        const stale = (await teamsWithOldRecoveryKey(this.#ports, account, recovery.key)).filter((teamId) => !foreign.includes(teamId));
+        const { key } = recovery;
+        const stale = teams.filter((team) => !team.foreign && !this.#ports.suite.equal(team.recoveryPublicKey!, key)).map((team) => team.teamId);
         if (stale.length > 0) warnings.push({ code: "rekey-needed", teamIds: stale, action: "rekey" });
       }
       // Keys this vault didn't make: someone holds the session or the old account key (D-54).
