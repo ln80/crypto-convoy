@@ -224,6 +224,10 @@ export function parseListedMemberKeys(jsons: readonly unknown[], expected: Pick<
 
 const rawField = (json: unknown, key: string): unknown => (typeof json === "object" && json !== null ? (json as Record<string, unknown>)[key] : undefined);
 
+/** Whether a listed record names this account and version, before anything in it is checked. */
+export const namesVersion = (json: unknown, accountId: string, memberKeysVersion: number): boolean =>
+  rawField(json, "accountId") === accountId && rawField(json, "memberKeysVersion") === memberKeysVersion;
+
 /**
  * Each account's published versions as a consecutive history from 1: the highest k with every
  * version 1..k published, whatever their contents (§4.2, review 052 C). Keys versions are numbered

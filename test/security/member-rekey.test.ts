@@ -346,6 +346,19 @@ describe("SP-12: warnings() reports foreign keys from one shared read (D-43, D-5
     expect(await vault.warnings()).toEqual([]);
     store.reset().addToList(published("team-2"), await store.get(own("team-2")));
     expect(await vault.warnings()).toEqual([]);
+    // Another record at the same version, listed first: neither is picked, the one served by identity is.
+    const list = store.list.bind(store);
+    const other = { ...forgeMemberKeys("alice", 1, strangerKeys()), teamId: "team-2" };
+    store.reset();
+    store.list = async (query) => (query.type === "member-keys" && query.teamId === "team-2" ? [other, ...(await list(query))] : list(query));
+    expect(await vault.warnings()).toEqual([]);
+    store.list = list;
+    // Listed once, the record is taken from the list: what `get` serves is checked by the operations that use it (review 087 B).
+    const get = store.get.bind(store);
+    store.get = async (key) => (key.type === "member-keys" ? { junk: true } : get(key));
+    expect(await vault.warnings()).toEqual([]);
+    await expect(vault.rekey("team-2")).rejects.toSatisfy((e) => isConvoyError(e, "MALFORMED_RECORD"));
+    store.get = get;
     store.reset().addToList({ type: "member-keys-wrap" }, { junk: true }).addToList(published("team-2"), { junk: true });
     expect(await vault.warnings()).toEqual([]);
     store.reset();
@@ -363,7 +376,7 @@ describe("SP-12: warnings() reports foreign keys from one shared read (D-43, D-5
     await expect(vault.warnings()).rejects.toSatisfy((e) => isConvoyError(e, "STORE_ERROR"));
   });
 
-  it("Limit (D-60): a server that withholds a team's wraps, from the start or from the re-check on, hides its warning", async () => {
+  it("Limit (D-60): a server that withholds a team's wraps, from the start or from the second listing on, hides its warning (review 087 A)", async () => {
     const alice = await inThreeTeams();
     await bait(alice, "team-1");
     await bait(alice, "team-2");

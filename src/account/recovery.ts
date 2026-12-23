@@ -4,7 +4,7 @@ import { assertLive } from "../blocks/live.js";
 import { ConvoyError, isConvoyError, trustFailure } from "../errors.js";
 import { checkId } from "../encoding/json.js";
 import { verifiedChain } from "../team/load.js";
-import { consecutiveVersions, parseMemberKeys } from "../records/member-keys.js";
+import { consecutiveVersions, namesVersion, parseMemberKeys } from "../records/member-keys.js";
 import { checkPublicKeys } from "../records/member-keys-wrap.js";
 import { callPort } from "../ports.js";
 import { openAccountKeyWrap, openRecoveryPublicKey } from "../records/account-key-wrap.js";
@@ -227,68 +227,61 @@ export interface TeamKeyState {
  * (plan 046). For `warnings()` only: an operation that writes reads again.
  *
  * A re-key publishes its keys and their wrap in one batch, so one that lands between the two listings
- * looks foreign. Before any team is reported for newer keys, the wraps are listed once more, after the
- * published keys: every honest version among those then has its wrap.
+ * looks foreign. If any team shows newer keys, the wraps are listed once more, after the published
+ * keys: every honest version among those then has its wrap. Each team is judged once, on the last listing.
  */
 export async function teamKeyStates(ports: AccountPorts, account: OpenAccount): Promise<TeamKeyState[]> {
+  const { accountId } = account;
+  let teams = await heldKeys(ports, account);
   const published = new Map<string, unknown[]>();
-  const checks = new Map<string, KeysCheck>();
-  for (const [teamId, held] of await heldKeys(ports, account)) {
-    const listed = await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId: account.accountId }));
-    published.set(teamId, listed);
-    checks.set(teamId, await checkHeldKeys(ports, account.accountId, teamId, held, listed));
+  for (const teamId of teams.keys()) {
+    published.set(teamId, await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId })));
   }
-  const newer = [...checks].filter(([, check]) => check.newer).map(([teamId]) => teamId);
-  if (newer.length > 0) {
-    const again = await heldKeys(ports, account);
-    for (const teamId of newer) {
-      const held = again.get(teamId);
-      // No wrap left: the account left the team or rotated meanwhile. Withheld wraps hide the team here as in the first listing (D-60).
-      if (held) checks.set(teamId, await checkHeldKeys(ports, account.accountId, teamId, held, published.get(teamId)!));
-      else checks.delete(teamId);
-    }
+  if ([...teams].some(([teamId, held]) => newerPublished(accountId, held, published.get(teamId)!))) teams = await heldKeys(ports, account);
+  const states: TeamKeyState[] = [];
+  for (const [teamId, listed] of published) {
+    const held = teams.get(teamId);
+    // No wrap left: the account left the team or rotated meanwhile. Withheld wraps hide the team here as in the first listing (D-60).
+    if (!held) continue;
+    const recoveryPublicKey = await carriedRecoveryKey(ports, accountId, teamId, held, listed);
+    states.push({ teamId, foreign: recoveryPublicKey === null || newerPublished(accountId, held, listed), recoveryPublicKey });
   }
-  return [...checks].map(([teamId, { newer, recoveryPublicKey }]) => ({ teamId, foreign: newer || recoveryPublicKey === null, recoveryPublicKey }));
+  return states;
 }
 
-interface KeysCheck {
-  readonly newer: boolean;
-  readonly recoveryPublicKey: Uint8Array | null;
+/**
+ * Whether versions above the newest held bundle are published, within the account's consecutive
+ * history: what this vault didn't make, garbled records included (D-58). A record listed above that
+ * history is left out, as everywhere else, so a re-key clears the warning (review 055 E).
+ */
+function newerPublished(accountId: string, held: readonly HeldKeys[], listed: readonly unknown[]): boolean {
+  return (consecutiveVersions(listed).get(accountId) ?? 0) > held[0]!.memberKeysVersion;
 }
 
-/** One team's held keys (newest first, at least one) against its published ones. Its own failure fails that team alone (D-58). */
-async function checkHeldKeys(ports: AccountPorts, accountId: string, teamId: string, held: readonly HeldKeys[], listed: readonly unknown[]): Promise<KeysCheck> {
+/**
+ * The recovery key a team's newest held keys carry, once every held version matches its published
+ * record; `null` when one fails: that team alone fails (D-58).
+ */
+async function carriedRecoveryKey(ports: AccountPorts, accountId: string, teamId: string, held: readonly HeldKeys[], listed: readonly unknown[]): Promise<Uint8Array | null> {
   const { store, suite } = ports;
-  const [newest] = held;
   try {
     // One wrap per version, as in `openBundles` (review 059 D).
     if (held.some((h, i) => i > 0 && h.memberKeysVersion === held[i - 1]!.memberKeysVersion)) throw trustFailure("key_mismatch");
-    let recoveryPublicKey: Uint8Array | null = null;
+    let newest: Uint8Array | null = null;
     for (const keys of held) {
       const { memberKeysVersion } = keys;
-      const matches = listed.filter((json) => names(json, accountId, memberKeysVersion));
+      const matches = listed.filter((json) => namesVersion(json, accountId, memberKeysVersion));
       // Not listed exactly once: asked for by its identity. Either answer must match the held keys.
       const json = matches.length === 1 ? matches[0] : await callPort(() => store.get({ type: "member-keys", teamId, accountId, memberKeysVersion }));
       const record = parseMemberKeys(json, { teamId, accountId, memberKeysVersion });
       checkPublicKeys(suite, keys, record);
-      recoveryPublicKey ??= record.recoveryPublicKey;
+      newest ??= record.recoveryPublicKey;
     }
-    // Versions above the newest bundle, within the account's consecutive history: what this vault
-    // didn't make, garbled records included (D-58). A record listed above that history is left out,
-    // as everywhere else, so a re-key clears the warning (review 055 E).
-    const history = consecutiveVersions(listed).get(accountId) ?? 0;
-    return { newer: newest !== undefined && history > newest.memberKeysVersion, recoveryPublicKey };
+    return newest;
   } catch (error) {
-    if (unreadable(error)) return { newer: false, recoveryPublicKey: null };
+    if (unreadable(error)) return null;
     throw error;
   }
-}
-
-/** Whether a listed record names this account and version, before it is parsed. */
-function names(json: unknown, accountId: string, memberKeysVersion: number): boolean {
-  if (typeof json !== "object" || json === null) return false;
-  const record = json as Record<string, unknown>;
-  return record["accountId"] === accountId && record["memberKeysVersion"] === memberKeysVersion;
 }
 
 /** Teams whose newest member keys don't carry the current recovery key: they need a re-key (§5.6). */
