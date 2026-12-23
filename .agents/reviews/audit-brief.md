@@ -53,6 +53,8 @@ Concurrent rotations, `reconcile` racing a re-key, two devices re-keying, `STALE
 
 Review 073 (`adversarial`, lens on this area, a harness holding and failing chosen commits) found an account rotation archiving what other devices write at the old version meanwhile: credential replacements undone, teams lost (073 C); a stored rotation reported failed (073 B). Two owners rotating one version held. Left: Web Locks in a real browser, more than two contexts, three-owner conflicts.
 
+Review 087 covered `warnings()` racing one write on another device (a re-key, `secureAccount`, a phrase replacement) before each of its requests: never a false `foreign-member-keys`. Left: a store whose lists lag behind its writes, and a leave and rejoin during the call.
+
 ### 6b. Suite binding
 
 Review 059 G: `v` and `suite` are bound by no signature, AD or record hash; payloads carry the protocol label and the chain's record hash excludes `suite`. Harmless with `cc1` alone; an auditor should check the binding a second suite will need.

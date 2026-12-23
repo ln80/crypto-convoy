@@ -200,4 +200,8 @@ A patch: no API, format or rule changes, and stored data is untouched.
 - **Each rule is guarded.** Eight mutations, in copies of the repository, each fail a test: no re-check, no wipe of the bundles, no wipe of the derived signing key, no check for two wraps at one version, no `get` fallback, no key comparison, newer keys never seen, a store error swallowed. The first run let the key comparison and the store error through; their tests were strengthened.
 - **`docs/`:** only SP-12's Verification line, for the new tests.
 - **Decision 2:** the keys other operations leave in memory stay out of this release, for a separate plan.
+- **[Review 087](../reviews/087-design-complexity-plan-046.md)** (`design` and `complexity`, asked by the user after the code): nothing for an attacker to gain. It changed three things:
+  - `teamKeyStates` lists the wraps again *before* judging, if any team shows newer keys, and judges each team once: design point 3 above, with the same requests and fewer steps;
+  - question 1's "one stricter case" was incomplete. The reverse exists too: `warnings()` no longer notices `get` serving a garbled record while the list is right (087-B, accepted);
+  - the "exactly one record" rule had no test that needed it; it has one now.
 - **Left:** merge, release 1.1.1, then the doconvoy upgrade.
