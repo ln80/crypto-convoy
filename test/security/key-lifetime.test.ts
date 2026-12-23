@@ -17,7 +17,7 @@ import { world } from "../support/fixtures.js";
 import { outsider } from "../support/link-client.js";
 import { encryptItemPart, sealItem } from "../../src/records/item.js";
 import { openedItem } from "../../src/content/items.js";
-import { unguardedSuite } from "../support/forge.js";
+import { forgeMemberKeys, strangerKeys, unguardedSuite } from "../support/forge.js";
 
 // ---- The spy: which primitives saw an all-zero key, and which ran with one. ----
 
@@ -166,6 +166,48 @@ describe("SP-01: no primitive runs on a key wiped during the call (plan 040)", (
       ["exportTeamKeys", async (vault) => vault.exportTeamKeys("base", (await createTeamKeyReceiver("alice", "base")).request)],
     ];
     const SECOND_UNLOCK = ["createTeam", "changePin", "rotate", "openTeam"];
+
+    // Foreign keys in a team make `warnings()` list and open the wraps again (plan 046).
+    const withForeignKeys = async (a: Awaited<ReturnType<typeof accountWithTeam>>["a"]) => {
+      const record = { ...forgeMemberKeys("alice", 2, strangerKeys()), teamId: "base" };
+      await a.store.commit([{ op: "create", key: { type: "member-keys", teamId: "base", accountId: "alice", memberKeysVersion: 2 }, record }]);
+    };
+
+    it("warnings() holds no member private key while it waits for the server (plan 046)", async () => {
+      const { a } = await accountWithTeam("alice");
+      await a.vault.createTeam("second");
+      await withForeignKeys(a);
+      const seeds = vi.mocked(cc1.signingKeyPair);
+      const secrets = vi.mocked(cc1.encryptionPublicKey);
+      seeds.mockClear();
+      secrets.mockClear();
+      const held = () => [
+        ...seeds.mock.calls.map(([seed]) => seed),
+        ...seeds.mock.results.map((r) => (r.value as { secretKey: Uint8Array }).secretKey),
+        ...secrets.mock.calls.map(([secret]) => secret),
+      ];
+      const wiped = () => held().every((key) => cc1.isZero(key));
+      const [get, list] = [a.store.get.bind(a.store), a.store.list.bind(a.store)];
+      a.store.get = async (key) => (expect(wiped()).toBe(true), get(key));
+      a.store.list = async (query) => (expect(wiped()).toBe(true), list(query));
+      expect((await a.vault.warnings()).map((w) => w.code)).toEqual(["foreign-member-keys"]);
+      expect(wiped()).toBe(true);
+      // Two teams, opened by the first listing and by the re-check: three keys each time.
+      expect(held()).toHaveLength(12);
+    });
+
+    it("warnings(), the re-check included", async () => {
+      const { a } = await accountWithTeam("alice");
+      await withForeignKeys(a);
+      const answers: unknown[] = [];
+      await sweep(
+        "warnings / lock()",
+        () => reopen(a.vault, a.recoveryPhrase),
+        async () => answers.push(...(await a.vault.warnings()).map((w) => w.code)),
+        () => a.vault.lock(),
+      );
+      expect(new Set(answers)).toEqual(new Set(["foreign-member-keys"]));
+    });
 
     it.each(calls)("%s", async (name, call) => {
       const { a } = await accountWithTeam("alice");

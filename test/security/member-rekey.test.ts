@@ -5,9 +5,11 @@
  * Threats: TH-13, TH-37, TH-47.
  */
 import { describe, expect, it } from "vitest";
+import type { Vault } from "../../src/account/vault.js";
 import { isConvoyError } from "../../src/errors.js";
 import { hasValidRecoveryProof } from "../../src/records/member-keys.js";
 import { accessOf, bundleOf, forgeMemberKeys, strangerKeys } from "../support/forge.js";
+import { replacePhrase, world, type Device } from "../support/fixtures.js";
 import { requestOf, team, keysHandle } from "../support/teams.js";
 
 describe("SP-12: compromised member keys can be replaced", () => {
@@ -229,5 +231,151 @@ describe("SP-12: keys published under the account by someone else never block th
     const commits = alice.store.commits.length;
     await expect(again.owner().approve([retired])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
     expect(alice.store.commits.length).toBe(commits);
+  });
+});
+
+describe("SP-12: warnings() reports foreign keys from one shared read (D-43, D-58, plan 046)", () => {
+  const TEAMS = ["team-1", "team-2", "team-3"];
+  const own = (teamId: string, memberKeysVersion = 1) => ({ type: "member-keys" as const, teamId, accountId: "alice", memberKeysVersion });
+  const published = (teamId: string) => ({ type: "member-keys", teamId });
+
+  /** Alice in three teams on two devices; `before(i, run)` runs once, before request `i` of the first device. */
+  async function twoDevices() {
+    const w = world({ budget: 1000 });
+    const alice = await w.account("alice");
+    for (const teamId of TEAMS) await alice.vault.createTeam(teamId);
+    const other = await w.device("alice");
+    await other.vault.unlockWithPin("1234");
+    const hooks = new Map<number, () => Promise<unknown>>();
+    let request = 0;
+    const intercept = async () => {
+      const run = hooks.get(request);
+      hooks.delete(request++);
+      await run?.();
+    };
+    const { store } = alice;
+    const [get, list] = [store.get.bind(store), store.list.bind(store)];
+    store.get = async (key) => (await intercept(), get(key));
+    store.list = async (query) => (await intercept(), list(query));
+    const before = (i: number, run: () => Promise<unknown>) => hooks.set(i, run);
+    const start = () => (hooks.clear(), (request = 0));
+    return { alice, other, before, start };
+  }
+  const codes = async (vault: Vault) => (await vault.warnings()).map((w) => w.code);
+  /** Requests of a quiet call for three teams. */
+  const REQUESTS = 6;
+
+  it("an honest re-key on another device, before any request, is never foreign", async () => {
+    const { alice, other, before, start } = await twoDevices();
+    for (const teamId of TEAMS) {
+      for (let i = 0; i < REQUESTS; i++) {
+        start();
+        before(i, () => other.vault.rekey(teamId));
+        expect(await alice.vault.warnings(), `${teamId} before request ${i}`).toEqual([]);
+      }
+    }
+  });
+
+  it("nor are two re-keys, the second before any later request, the re-check included", async () => {
+    const { alice, other, before, start } = await twoDevices();
+    for (let i = 3; i < REQUESTS; i++) {
+      for (let j = i + 1; j <= REQUESTS + 1; j++) {
+        start();
+        before(i, () => other.vault.rekey("team-3"));
+        before(j, () => other.vault.rekey("team-3"));
+        expect(await alice.vault.warnings(), `before requests ${i} and ${j}`).toEqual([]);
+      }
+    }
+  });
+
+  it.each(["secureAccount", "a phrase replacement"])("nor is %s", async (operation) => {
+    for (let i = 0; i < REQUESTS; i++) {
+      const { alice, other, before, start } = await twoDevices();
+      start();
+      before(i, () =>
+        operation === "secureAccount" ? other.vault.secureAccount({ phrase: alice.recoveryPhrase }) : replacePhrase(other.vault, { currentPin: "1234" }),
+      );
+      expect(await codes(alice.vault), `before request ${i}`).not.toContain("foreign-member-keys");
+    }
+  }, 60_000);
+
+  const foreign = (...teamIds: string[]) => [{ code: "foreign-member-keys", teamIds, action: "secureAccount" }];
+  async function inThreeTeams() {
+    const w = world();
+    const alice = await w.account("alice");
+    for (const teamId of TEAMS) await alice.vault.createTeam(teamId);
+    return alice;
+  }
+  const bait = (alice: Device, teamId: string) =>
+    alice.store.commit([{ op: "create", key: own(teamId, 2), record: { ...forgeMemberKeys("alice", 2, strangerKeys()), teamId } }]);
+
+  it("keys someone else published are reported in every team, after the re-check too", async () => {
+    const alice = await inThreeTeams();
+    await bait(alice, "team-1");
+    await bait(alice, "team-3");
+    expect(await alice.vault.warnings()).toEqual(foreign("team-1", "team-3"));
+  });
+
+  it("records the server withholds, garbles, swaps or repeats report that team only", async () => {
+    const alice = await inThreeTeams();
+    const { store, vault } = alice;
+    const wraps = await store.list({ type: "member-keys-wrap", accountId: "alice", accountKeyVersion: 1 });
+    const other = await store.get(own("team-1"));
+    const cases: [string, () => unknown][] = [
+      ["published keys withheld", () => store.drop(own("team-2"))],
+      ["published keys garbled", () => store.replace(own("team-2"), { accountId: "alice", memberKeysVersion: 1 })],
+      ["published keys garbled in the list alone", () => store.replaceInList(published("team-2"), { memberKeysVersion: 1 }, { accountId: "alice", memberKeysVersion: 1 })],
+      ["another team's keys", () => store.replace(own("team-2"), other)],
+      ["a garbled newer record", () => store.addToList(published("team-2"), { accountId: "alice", memberKeysVersion: 2 })],
+      ["a wrap listed twice", () => store.addToList({ type: "member-keys-wrap" }, wraps.find((r) => (r as { teamId: string }).teamId === "team-2"))],
+    ];
+    for (const [name, tamper] of cases) {
+      store.reset();
+      tamper();
+      expect(await vault.warnings(), name).toEqual(foreign("team-2"));
+    }
+    // Well signed, for its own team: only the comparison with the held keys refuses it.
+    store.reset().replace(own("team-1"), forgeMemberKeys("alice", 1, strangerKeys()));
+    expect(await vault.warnings()).toEqual(foreign("team-1"));
+  });
+
+  it("the newest wrap withheld is reported, and a published record the list hides or repeats is asked for by its identity", async () => {
+    const alice = await inThreeTeams();
+    const { store, vault } = alice;
+    store.hideInList(published("team-2"), { memberKeysVersion: 1 });
+    expect(await vault.warnings()).toEqual([]);
+    store.reset().addToList(published("team-2"), await store.get(own("team-2")));
+    expect(await vault.warnings()).toEqual([]);
+    store.reset().addToList({ type: "member-keys-wrap" }, { junk: true }).addToList(published("team-2"), { junk: true });
+    expect(await vault.warnings()).toEqual([]);
+    store.reset();
+    await vault.rekey("team-2");
+    store.drop({ type: "member-keys-wrap", teamId: "team-2", memberKeysVersion: 2 });
+    expect(await vault.warnings()).toEqual(foreign("team-2"));
+  });
+
+  it("a store error rejects the call, never a partial answer", async () => {
+    const { store, vault } = await inThreeTeams();
+    store.failOn(published("team-3"));
+    await expect(vault.warnings()).rejects.toSatisfy((e) => isConvoyError(e, "STORE_ERROR"));
+    // The read by identity too, for a record the list hides.
+    store.reset().hideInList(published("team-3"), { memberKeysVersion: 1 }).failOn(own("team-3"));
+    await expect(vault.warnings()).rejects.toSatisfy((e) => isConvoyError(e, "STORE_ERROR"));
+  });
+
+  it("Limit (D-60): a server that withholds a team's wraps, from the start or from the re-check on, hides its warning", async () => {
+    const alice = await inThreeTeams();
+    await bait(alice, "team-1");
+    await bait(alice, "team-2");
+    const list = alice.store.list.bind(alice.store);
+    for (const from of [1, 2]) {
+      let listings = 0;
+      alice.store.list = async (query) => {
+        const records = await list(query);
+        if (query.type !== "member-keys-wrap" || ++listings < from) return records;
+        return records.filter((r) => (r as { teamId: string }).teamId !== "team-1");
+      };
+      expect(await alice.vault.warnings(), `from listing ${from}`).toEqual(foreign("team-2"));
+    }
   });
 });

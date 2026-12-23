@@ -43,6 +43,36 @@ export async function openedWraps(ports: AccountPorts, account: OpenAccount): Pr
   return opened;
 }
 
+/** The public half of a bundle the vault holds: enough to check published keys, with no private key. */
+export interface HeldKeys {
+  readonly memberKeysVersion: number;
+  readonly signingPublicKey: Uint8Array;
+  readonly encryptionPublicKey: Uint8Array;
+}
+
+/**
+ * The public keys of every bundle the account holds, by team, newest first, from one listing. The
+ * private keys are wiped here, before any further request (plan 046).
+ */
+export async function heldKeys(ports: AccountPorts, account: OpenAccount): Promise<Map<string, HeldKeys[]>> {
+  const { suite } = ports;
+  const opened = await openedWraps(ports, account);
+  const teams = new Map<string, HeldKeys[]>();
+  try {
+    for (const { wrap, bundle } of opened) {
+      const { signing, encryption } = bundleKeyPairs(suite, bundle);
+      suite.wipe(signing.secretKey);
+      const held = teams.get(wrap.teamId) ?? [];
+      held.push({ memberKeysVersion: wrap.memberKeysVersion, signingPublicKey: signing.publicKey, encryptionPublicKey: encryption.publicKey });
+      teams.set(wrap.teamId, held);
+    }
+  } finally {
+    for (const { bundle } of opened) suite.wipe(bundle.signingSeed, bundle.encryptionSecretKey);
+  }
+  for (const held of teams.values()) held.sort((a, b) => b.memberKeysVersion - a.memberKeysVersion);
+  return teams;
+}
+
 /** Every member key bundle of this account for the team, newest first, checked against the published keys. */
 export async function openBundles(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<MemberBundle[]> {
   const { store, suite } = ports;

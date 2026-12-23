@@ -145,9 +145,14 @@ export function unwrapMemberKeys(record: MemberKeysWrap, accountKey: Uint8Array)
 /** The bundle's public keys must be the published record's (§4.3). Throws `TRUST_FAILURE` (`key_mismatch`). */
 export function checkBundle(suite: Suite, bundle: MemberKeyBundle, published: MemberKeys): void {
   const pairs = bundleKeyPairs(suite, bundle);
+  checkPublicKeys(suite, { signingPublicKey: pairs.signing.publicKey, encryptionPublicKey: pairs.encryption.publicKey }, published);
+}
+
+/** The public keys of a bundle, already derived, must be the published record's (§4.3). Throws `TRUST_FAILURE` (`key_mismatch`). */
+export function checkPublicKeys(suite: Suite, held: Pick<MemberKeys, "signingPublicKey" | "encryptionPublicKey">, published: MemberKeys): void {
   const matches =
-    suite.equal(pairs.signing.publicKey, published.signingPublicKey) &&
-    suite.equal(pairs.encryption.publicKey, published.encryptionPublicKey);
+    suite.equal(held.signingPublicKey, published.signingPublicKey) &&
+    suite.equal(held.encryptionPublicKey, published.encryptionPublicKey);
   if (!matches) throw trustFailure("key_mismatch");
 }
 
