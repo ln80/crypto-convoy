@@ -112,6 +112,16 @@ describe("shareItem (§7.3)", () => {
     expect(client.openShare(email.link, T, "item-1", "email", again.record, item1).parts).toHaveLength(1);
   });
 
+  it("gives the same link after the library's current suite changes (review 092 A)", async () => {
+    const { aliceTeam, client, item1, email } = await shared();
+    const { ports } = sessionInternals(aliceTeam);
+    const next = { ...cc1, keyedHash: (key: Uint8Array, message: Uint8Array) => cc1.keyedHash(key, Uint8Array.of(1, ...message)) };
+    (ports as { suite: typeof cc1 }).suite = next;
+    const again = await share(aliceTeam, "item-1", "email");
+    expect(again.link).toBe(email.link);
+    client.openShare(again.link, T, "item-1", "email", email.record, item1).close();
+  });
+
   it("needs the team key of the item's version", async () => {
     const { aliceTeam, w } = await shared();
     const carol = await w.account("carol");

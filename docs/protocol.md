@@ -514,7 +514,7 @@ One link share of an item: the item key, wrapped under a secret that only this s
 | `wrappedItemKey` | `wrap` output |
 
 Protection:
-- `shareSecret` = keyed BLAKE2b-256(key = `teamKey_n`, message = `enc(string label("share-secret"), teamId, itemId, shareId)`), where n is the `teamKeyVersion` of the item's `item` record (§4.7).
+- `shareSecret` = keyed BLAKE2b-256(key = `teamKey_n`, message = `enc(string label("share-secret"), teamId, itemId, shareId)`), where n is the `teamKeyVersion` of the item's `item` record (§4.7). It is derived with that record's `suite`, whatever suite the `share` record is written in, so a link shown again after a suite change is the same.
 - `wrappedItemKey = wrap(shareSecret, "share-item-key", teamId, itemId, shareId, bytes manifestHash, itemKey)`, where `manifestHash` = BLAKE2b-256(`wrappedManifest.nonce ‖ wrappedManifest.ciphertext`) of the item's `item` record, as in §4.7, computed with that record's `suite`.
 
 The hash ties the share to the item's content: every link of the item gives its holder the item key, and without it, one of them with whoever serves the records could give another link's holder a new manifest (review 092 B). An `item` record is write-once, so a share never goes stale.

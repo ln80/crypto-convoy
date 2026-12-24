@@ -236,7 +236,7 @@ export class TeamSession {
    * same `linkKey`, for the link's fragment. Store `shareRecord` with the share and serve it only
    * while the share is active; destroy it to end this link alone. Writes nothing. Never use a
    * `shareId` again: its old link would work again. Throws `NOT_GRANTED`, `DECRYPTION_FAILED`,
-   * `STORE_ERROR` (no item record), `TRUST_FAILURE`.
+   * `STORE_ERROR` (no item record), `TRUST_FAILURE`, `MALFORMED_RECORD`, `UNSUPPORTED_VERSION`.
    */
   async shareItem(itemId: string, shareId: string): Promise<{ linkKey: string; shareRecord: WireRecord }> {
     checkId(shareId);
@@ -250,7 +250,8 @@ export class TeamSession {
         const itemKey = openItemKey(item, teamKey);
         let secret: Uint8Array | undefined;
         try {
-          secret = shareSecret(suite, teamKey, ids);
+          // The item's suite, not the current one: the link stays the same after a suite change (review 092 A).
+          secret = shareSecret(item.suite, teamKey, ids);
           return { linkKey: encodeShareSecret(secret), shareRecord: shareToJson(createShare(suite, ids, secret, itemKey, item)) };
         } finally {
           if (secret) suite.wipe(secret);
