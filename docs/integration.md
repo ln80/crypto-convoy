@@ -24,6 +24,7 @@ What an integration must do for the library's guarantees to hold, in one list; t
 | In a split layout, carry transfer requests and transfers on a channel your server can't write, and decide which context may receive which team | D-29, TH-39, TH-49 |
 | Build invite links on the owner's client and deliver them, and owners' repair anchors, outside your server, redirects included; approve an unproven join only after the anchor code; re-join an existing member with `rekey` and an owner's anchor | TH-04, TH-43, D-54, D-59, D-68 |
 | Let members send share and inbox links themselves: a link your server sends gives it the key the link carries | SP-01 Limit, TH-21, TH-23 |
+| Give outsiders an item only through a link that is still active, older links included; destroy a `share` record to revoke it, and never reuse its `shareId` ([share links](#share-links)) | D-71, SP-27 |
 | Open a share link through the team session when the viewer is a member of the item's team (`openItem`), not the link client: only the session checks the item against the team, so a link holder with your server can't show a member forged content (§7.3) | TH-23 |
 | Run `reconcile` at every owner session with the accounts your product considers members | D-31, TH-14 |
 | Show `ownerChanges` and `memberChanges` in every context that opens a team, background ones included; keep a persistent anchor store per context to get reports from its second open on | D-44, D-57, TH-17 |
@@ -123,10 +124,24 @@ The library produces content and takes it back; the integration stores and serve
 - **Creating an item:** start a draft, add each part (buffered or as chunks) and store each ciphertext with your own upload pipeline, then seal the draft with the item's id: that stores the `item` record in the key store. Your server can assign the id after the first part is encrypted (D-26).
 - **Submissions:** the same draft flow on the sender's side; sealing returns the `submission` record, which you store with its parts.
 - **Inbox links:** build an inbox's link from the `linkKey` that `createInbox` or `replaceInbox` returns, and later from `inboxLinkKey(inboxId)`, which checks the stored `inbox` record first (D-67). Never take the key from your server's own copy or response: it would choose the key (TH-21). If `inboxLinkKey` fails, show the error: never fall back to a key or link from your server. A former member with your server can still serve a record with a key pair of their own (TH-50): keep the write-once and current-version rules for `inbox` records.
+- **Share links:** see [below](#share-links).
 - **Reading:** open the record, then give each part's ciphertext when it is needed, buffered or streamed.
 - **Submissions have no author:** anyone with the inbox public key can seal one, your server included, since the `inbox` record carries it (TH-31, D-69). Attribute a submission to a person (the client a request went to) only on your own evidence, never on the library's word.
 - **Recommended rules for your content storage:** write-once parts and submissions (this keeps a genuine submission from being replaced); an item isn't shown until its `item` record exists; parts of drafts never sealed are deleted after a while (they open with no key).
 - **File checks and deduplication** (type, size, content sniffing) run on the plaintext before encryption, in your code. To send your server a reference for a part, use `partRef`, never a plain hash of the content (D-28, TH-40).
+
+### Share links
+
+> `shareItem` and `openShare` are not released yet (D-71). Until then, links use `shareLinkKey`, which every later version keeps reading.
+
+One item can have several links. Your product keeps a row per share: its `shareId`, the `share` record, and whatever helps people tell links apart, such as a name, who created it, when, and when it was last opened. Take the creation date from your server's clock; the record carries none. The library never lists shares.
+
+- **Create:** assign a new random `shareId`, call `team.shareItem(itemId, shareId)`, and store the `shareRecord` with the row. The link is shown to the member, never sent to your server (SP-01 Limit).
+- **Show again:** call `shareItem` with the same ids. It gives the same link; keep the record you have.
+- **Open:** on the share's own route, after your checks (expiry, passcode, views), serve the `share` and `item` records and call `openShare`. The route decides which kind of link it accepts, never the link's prefix.
+- **Revoke:** stop serving the share, then destroy its record, and keep the row's `shareId` as used: the same id would bring the link back. The other links keep working. Tell members what it means: the link stops working, but someone who already opened it may have kept the content (SP-27).
+- **Older links** (`shareLinkKey`) carry the item's own key. Keep opening those already sent, but give outsiders an item's record and parts only through a link that is still active, these included: someone who opened a share can write an older link. Give each item's older link its own off switch, and leave it off for items that never had one.
+- **Deleting an item** destroys its `share` records. Removing a member ends no link: offer to review the links they created.
 
 ## Invites and team administration
 
@@ -202,4 +217,4 @@ Servers verify signatures only as defence in depth, but should do it exactly as 
 | `canonical.v1.json`, `link.v1.json` | Encodings |
 | `team-key.v1.json` | Signature checks and chain rules, if the server checks them |
 | `pin-key.v1.json` | The OPRF evaluation |
-| `wrap.v1.json`, `seal.v1.json`, `stream.v1.json`, `item.v1.json`, `submission.v1.json`, `recovery-key.v1.json` | Clients in other languages |
+| `wrap.v1.json`, `seal.v1.json`, `stream.v1.json`, `item.v1.json`, `share.v1.json` (not released yet), `submission.v1.json`, `recovery-key.v1.json` | Clients in other languages |

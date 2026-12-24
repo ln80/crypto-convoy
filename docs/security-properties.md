@@ -8,7 +8,7 @@ Answers: **what security guarantees must always hold?**
 
 [threat-model.md](threat-model.md) names the attacks. This document states what must stay true despite them, under which assumptions, and how each guarantee is checked. It is the reference for security tests and reviews: a property is useful only if a test can fail when it breaks.
 
-Properties marked *deferred* depend on a decision that isn't in v1 ([decisions.md](decisions.md)); v1 doesn't claim them. A **Limit** line in an entry states what the property does *not* cover; it's part of the guarantee, not a footnote. Each property has a stable id `SP-01`, `SP-02`, and so on. Tests, vectors and pull requests cite those ids. How each property is achieved belongs in [key-hierarchy.md](key-hierarchy.md) and [protocol.md](protocol.md); this document only says *what*.
+Properties marked *deferred* depend on a decision that isn't in v1, or isn't implemented yet ([decisions.md](decisions.md)); released versions don't claim them. A **Limit** line in an entry states what the property does *not* cover; it's part of the guarantee, not a footnote. Each property has a stable id `SP-01`, `SP-02`, and so on. Tests, vectors and pull requests cite those ids. How each property is achieved belongs in [key-hierarchy.md](key-hierarchy.md) and [protocol.md](protocol.md); this document only says *what*.
 
 ## Audience
 
@@ -52,6 +52,7 @@ Developers, testers, reviewers, auditors.
 | SP-24 | An invite proof shows a joiner's keys came from an owner's invite link |
 | SP-25 | An open vault alone can't change the account's credentials |
 | SP-26 | A session can't destroy an account's private records |
+| SP-27 | A destroyed share's link opens nothing (deferred, D-71) |
 
 ---
 
@@ -116,6 +117,27 @@ Verification:
 - `test/security/inbox.test.ts`: open a submission with a sender's material and with another team's keys; have the store offer a different inbox key and check the sender still seals to the raw public key from the link; `inboxLinkKey` returns the created link key, and refuses a record whose public key the server changed or that it moved from another inbox. Limit: a record a removed member builds at a version they held, served by the server, gives a link to their key.
 
 Related threats: TH-21, TH-22, TH-50.
+
+### SP-27: A destroyed share's link opens nothing
+
+Property: once every copy of a `share` record is destroyed, the link of that share opens nothing by itself, even for someone who holds the item's record, its parts and every other share's record. Ending one share changes no other link to the item.
+
+Limits:
+- Someone who opened the link before may have kept the content or the item key, and still opens the item's ciphertext if they get it.
+- Until the last copy of the record is gone, backups and caches included, only the server's refusal to serve it protects the item. A malicious server can keep it.
+- Links of the older form carry the item key itself (D-22): the property doesn't cover them.
+- Using a `shareId` again brings its old link back.
+- Removing a member ends no link, and a former member can compute the share secrets of items they could already read.
+
+Assumptions: AS-01. The integration destroys the record, gives outsiders the item only through an active link, and never reuses a `shareId`.
+
+Status: deferred until D-71 is implemented. Not claimed by released versions.
+
+Verification:
+- `test/security/share-links.test.ts` (to be written with the implementation): two shares of one item, one destroyed; its link with every other record; records swapped between shares, items and teams; the server's view holds no share secret.
+- `test/vectors/share.v1.json`.
+
+Related threats: TH-23.
 
 ## Integrity and authenticity
 
@@ -344,7 +366,7 @@ Property: every record is checked (types, lengths, bounds, encodings, trailing d
 
 Limits:
 - A chain can't leave a version out, so a team key version that fails its checks, which an owner's session can publish at the next version, stops the team for every member (TH-25).
-- The streaming API authenticates each chunk with the content key; a share link carries an item's key, so a link holder with whoever serves the ciphertext can make every chunk but the last, and the stream fails only at its end. A submission's content key is its sender's (or the server's, D-69): the sender can upload parts whose chunks authenticate and whose hash fails, the same way. A consumer that shows chunks as they arrive shows that content until the error (TH-23, TH-31, review 049 D, review 057 D).
+- The streaming API authenticates each chunk with the content key; whoever opens a share link learns the item's key, so a link holder with whoever serves the ciphertext can make every chunk but the last, and the stream fails only at its end. A submission's content key is its sender's (or the server's, D-69): the sender can upload parts whose chunks authenticate and whose hash fails, the same way. A consumer that shows chunks as they arrive shows that content until the error (TH-23, TH-31, review 049 D, review 057 D).
 
 Assumptions: none.
 

@@ -51,4 +51,6 @@ Actors: A1 data thief, A2 server, A3 network, A4 removed member, A5 member, A6 o
 | --- | --- | --- | --- | --- |
 | Item link key (fragment) | A member through the integration; A2 if the server sends the link | Nothing: the key is the capability (TH-23) | — | §7.3 |
 | `item` record for a link holder | The integration's route; A2 | AEAD under the item key; `createdBy` and team version unchecked | `DECRYPTION_FAILED` | §7.3 |
+| Share secret (fragment; D-71, not released yet) | A member through the integration; any holder of the item's team key version; A2 if the server sends the link, or on a redirect | Nothing: the secret is the capability (TH-23) | Wrong prefix: `UNSUPPORTED_VERSION` | §3.5, §7.3 |
+| `share` record (D-71, not released yet) | The integration's storage, A2: withholds, or replays one that was revoked; a holder of that share's secret can make another | AEAD under the share secret, ids from the caller | `DECRYPTION_FAILED` | §4.12, §7.3 |
 | Inbox public key (fragment) | A member through the integration; A2 if the server sends the link | Nothing (TH-21) | Low-order: `MALFORMED_RECORD` | §7.5 |

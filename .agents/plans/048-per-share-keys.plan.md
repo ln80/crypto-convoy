@@ -1,6 +1,6 @@
 # Plan 048: per-share keys
 
-Status: proposed (2026-12-24), before any spec or code change. Revised after [review 089](../reviews/089-design-per-share-keys.md) (`design`). Not approved: it needs the user's decision on the [gate](#gate).
+Status: approved by the user (2026-12-24), as an exception to the action rule: DoConvoy will offer several links per secret, and shares ship before the first embed. Design: [review 089](../reviews/089-design-per-share-keys.md). Spec: D-71, done. No library code yet.
 
 ## Answers
 
@@ -9,7 +9,7 @@ Status: proposed (2026-12-24), before any spec or code change. Revised after [re
 | Is it safe? | Yes, within the limits of [Security](#security). The server learns nothing new. It doesn't stop a host that stores a live link. |
 | New algorithm suite? | No. It uses `cc1`'s keyed hash and `wrap`. It adds one record format (`v` 1), two labels and one link prefix. |
 | Breaking? | No. Stored records, links, calls and the key store are unchanged. |
-| Keep today's share links? | Yes. Reading them is permanent. `shareLinkKey(itemId)` stays, but new links should be shares. |
+| Keep today's share links? | Yes. Reading them is permanent. `shareLinkKey(itemId)` stays available, deprecated for new links. |
 
 ## Context
 
@@ -106,14 +106,17 @@ D-22 says "the item key never leaves the team" of this option. That is wrong, si
 
 **Simpler alternative:** several server-side links per item, all carrying the item key, with no library change. Separate rules and revocation, enforced by the server only; embeds made that way hold the permanent key forever.
 
-**Recommendation:** approve if DoConvoy will offer several links per secret, and land it before the first embed. Otherwise wait: with one link per secret, users would notice nothing.
+**Decision (user, 2026-12-24):** approved, for several links per secret, before the first embed. The older form stays available and deprecated.
 
 ## DoConvoy
 
 It uses the npm release 1.1.1, and gets its own spec and plan. No Go key store change is needed.
 
 1. **Read** (library reader release): the link page can open a share.
-2. **Links** (library writer release), most of the work: a link entity holding its id, its share record, and its own expiry, passcode, view limit and history, which belong to the secret today; its own route and view session; turning one link off destroys its record; deleting the secret destroys them all.
+2. **Links** (library writer release), most of the work: a link entity holding its id, its share record, and its own expiry, passcode, view limit and history, which belong to the secret today; its own route and view session; deleting the secret destroys them all.
+   - **List** a secret's links: name (for example "Notion page"), creation date (server clock), creator, status, expiry, views and last view. The secret's older link is in the list too, marked as such.
+   - **Copy** a link again: `shareItem` with the same ids.
+   - **Revoke** one link: it stops at once and its record is destroyed; the others keep working. The confirmation says that someone who already opened it may have kept the content.
 3. **Embeds** use their own link, never one shared elsewhere.
 
 To settle in that spec:
@@ -131,15 +134,21 @@ Not affected: intake links, submissions, the export reader, and the passcode, wh
 | A random, stored share secret | Twice the record, plus a key store type, for the same guarantee (review 089 A, B) |
 | Migrating older links | Impossible for links already sent; they keep working |
 
-## Steps, once approved
+## Steps
 
-1. **Spec:** a decision amending D-22; TH-23 and TH-50; SP-01's Limit and a new property (goal 2, with its limits); key hierarchy; protocol §1, §3.5, new §4.12, §7.3, §8, §12, §13; `scope.md`, `integration.md`, `using.md`; the forgeability table.
+1. **Spec (done):** a decision amending D-22; TH-23 and TH-50; SP-01's Limit and a new property (goal 2, with its limits); key hierarchy; protocol §1, §3.5, new §4.12, §7.3, §8, §12, §13; `scope.md`, `integration.md`, `using.md`; the forgeability table.
 2. **Vectors:** `share.v1.json`: the derivation, the record, the link value, and refused cases (another team, item or share; wrong prefix or length).
 3. **Readers:** parser, link value, `openShare`, `takeLinkKey`, fuzzing. Release.
-4. **Writers:** `shareItem`. Release.
+4. **Writers:** `shareItem`, which holds its copy of the team key across awaits: a secret derived from a wiped (zero) key would be public (reviews 067 B, 090 D); mark `shareLinkKey` `@deprecated`, with no removal date. Release.
 5. **Security tests:** the server's view holds no share secret or item key; records swapped between shares; a revoked link with every other record; no key left after `close()` or a failure; `"1"` links and every existing vector unchanged.
 6. `change` review, then DoConvoy.
 
-## Decision needed
+## Execution notes
 
-Approve the exception to the action rule, with several links per secret as the reason?
+**Step 1, spec (2026-12-24).** D-71 amends D-22. New §4.12 and SP-27, deferred until the code exists so the traceability test doesn't claim it. No new threat: TH-23 and TH-50 cover it. New calls are marked "not released yet" everywhere.
+
+`test/unit/encoding.test.ts` compares the §1 label table with `src/encoding/labels.ts`: it fails on this branch until step 3 adds `share-secret` and `share-item-key` there, right after `part-ref`. Don't merge the spec alone.
+
+[Review 090](../reviews/090-change-per-share-keys.md) (`change`): two texts fixed; the label test and a key-lifetime check are left to the code.
+
+Plan 047 also planned to use D-71 and prefix `"2"`: it takes the next free ones.

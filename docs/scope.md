@@ -40,7 +40,7 @@ These terms are used the same way in every document.
 | **Team key chain** | The signed records of a team's key versions. Each lists the owners for that version and links to the previous record, so the chain is also the history of the owner list (D-19). |
 | **Roster** | The list, inside a team key version record signed by an owner, of the members receiving that version, each with the version sealed to their keys. The only way to hold a version (D-37). |
 | **Item** | A piece of content the team stores, made of one or more parts (for example a text and some files). Each item has its own random item key, stored wrapped by the team key. Items never change: new content is a new item. |
-| **Link share** | Giving someone outside the team an item's key, usually inside a URL fragment, so they can decrypt that item and nothing else. |
+| **Link share** (share) | Giving someone outside the team what opens one item and nothing else, through a secret usually carried in a URL fragment. An item can have several, each ended on its own (D-71). |
 | **Inbox** | A key pair that lets outside senders encrypt submissions that only the team can open. The public key is given to senders; the private key is stored wrapped by the team key. |
 | **Record** | Any piece of data the library asks the server to store: wrapped keys, signed statements, ciphertexts. |
 | **Server** | Whatever stores and returns records. Not trusted for confidentiality or for the authenticity of keys. |
@@ -71,7 +71,8 @@ The library doesn't do any of the following. The integration owns them:
 - **Policy:** PIN length and strength rules, PIN hashing cost (above the library's floor, D-17), rate-limit numbers, the list of active accounts it gives `reconcile` at each owner session (D-31) inbox lifetimes and when to replace an inbox, the largest part the buffered API accepts (`maxBufferedSize`), device inactivity period, the restore window for removed wraps, and when to offer `secureAccount` after a lost device or leaked credential (D-36). The library takes these as parameters or exposes the operation; the integration decides when to call it.
 - **Isolating key custody:** where the account key lives (iframe, web worker, separate origin, native process), the channel between contexts, and which context may receive which team's keys. See [Key custody](#key-custody).
 - **Delivering links:** carrying link-share keys, inbox public keys and invite links (which carry the team's anchor and an invite seed, D-68) to the people who use them, without a redirect its server answers on the way.
-- **Protecting share links** (D-22). A share link is the key to its item. On the page that opens it:
+- **Managing shares** (D-71, not released yet): listing an item's links, their names, dates and rules; storing each `share` record, and destroying it to end the link ([integration guide](integration.md#share-links)).
+- **Protecting share links** (D-22). A share link opens its item for whoever holds it. On the page that opens it:
   - read the key from the fragment and remove it at once (`takeLinkKey()` does both in a browser), unless the page must survive a reload: `takeLinkKey({ keep: true })` leaves a valid key in the address, where copying the address forwards it (D-22);
   - load no third-party scripts, analytics or error tracking, and never log or send the page address (for as long as the page is open, when the key stays in it);
   - set a strict Content Security Policy and `Referrer-Policy: no-referrer`;
@@ -132,7 +133,7 @@ The library verifies everything it can on its own: signatures, the team key chai
    - The integration may also have the server stop serving a device wrap that hasn't been used for a set period; the device then registers again with the PIN or the recovery phrase.
 8. **Check that signed changes come from people allowed to make them:** the signer of a new team key version is the caller and holds the capability the integration maps to the cryptographic owner role (D-30); a `member-keys` record is written only by its account, at its next version (D-43). This is defence in depth: clients check the signatures regardless. The owners a version lists aren't checked: an owner demoted in the product stays in the list until an owner change, and clients report every change to the list (SP-15).
 
-The contract covers key records only. Content (item parts, submissions) is the integration's (D-25): keeping it write-once and serving an item's parts only once its key record exists is recommended, not relied on, since every part is checked against its key record.
+The contract covers key records only. Content (item parts, submissions, `share` records) is the integration's (D-25): keeping it write-once and serving an item's parts only once its key record exists is recommended, not relied on, since every part is checked against its key record.
 
 A server that breaks these rules can deny service or weaken PIN protection. It still can't read items or plant keys without clients detecting it, except where [threat-model.md](threat-model.md) records an accepted risk.
 

@@ -243,7 +243,7 @@ Consequence: revocation is cheap and immediate. The protocol's claims stay true:
 
 ## D-22: A share link carries the item key; protecting the link is the integration's job
 
-Status: Accepted.
+Status: Accepted; amended by D-71 for new links. The link's protection below holds for both forms.
 
 Problem: a share link is a bearer capability: whoever holds the full URL can decrypt the item. The cryptography is sound (a random 256-bit key with authenticated encryption, carried in the URL fragment, which browsers don't send to servers). The risks are where the link travels: email security services that rewrite links (fragment included), browser history and sync, extensions, page scripts that read the address, and a server that sends the link itself.
 
@@ -252,7 +252,7 @@ Decision: in v1, the link carries the item key, as encoded by `encodeLinkKey`. T
 Amended (plan 045, review 084): `takeLinkKey({ keep: true })` leaves a valid key in the address, so a link page survives a reload (an invalid value is still removed). The integration chooses it per page. The key then stays readable by the page's scripts, visible on screen and in session restore, and part of any address the user copies, for as long as the page is open; the risk is lower for an inbox link (submissions only, TH-31) than for a share link (the item, TH-23).
 
 Rejected for v1, recorded for later:
-- **Per-share keys:** the link carries a share secret that unwraps the item key, so each link is a separate, deletable record and the item key never leaves the team.
+- **Per-share keys:** the link carries a share secret that unwraps the item key, so each link is a separate, deletable record and the item key never travels in a link. Now D-71, for new links.
 - **Split keys:** the share key is derived from the link secret and a second factor sent through another channel, either a random code or a passcode (hardened with Argon2id or the PIN OPRF). A leaked link alone then decrypts nothing.
 - **Keeping the key in `sessionStorage` to survive a reload** (plan 045): it writes the key to storage that every script on the origin reads, and outlives the tab's page.
 
@@ -975,3 +975,22 @@ Consequence: nothing for existing integrations; the phrase opens nothing it didn
 - **The phrase of the time.** The records open with the phrase current when they were handed out. After replacing a leaked phrase (D-45), earlier copies still open with the old one: the user deletes them and makes new ones.
 
 Warnings that name an online remedy (`recovery-key-mismatch`, `rekey-needed`, `foreign-member-keys`) can't be acted on offline; a reader need not show them.
+
+## D-71: Each share link has its own secret
+
+Status: Accepted; not implemented yet. Amends D-22 for new links. Design review: `.agents/reviews/089-design-per-share-keys.md`.
+
+Problem: a share link carries the item's own key (D-22), so every link to an item is the same permanent secret. An integration that offers several links per item (one sent by email, one embedded in another site) can end one only by a server rule, and an ended link still opens the content if the ciphertext leaks later.
+
+Decision: a link share has a `shareId` and its own secret, derived from the item's team key version and the ids. The secret wraps the item key in a small `share` record (§4.12). The library returns the record and the integration stores it, lists its shares, and destroys the record of one it ends. The link carries the secret under the prefix `2` (§3.5). One member call, `shareItem`, creates a share or shows its link again; `openShare` opens it.
+
+`shareLinkKey`, which returns the item's own key, stays available and is deprecated for new links. Reading links of that form is permanent.
+
+Rejected:
+- **A random secret, stored under the team key** in a key record: twice the record, a new key store type with its server rules and a version retry, for the same guarantee (review 089 A, B).
+- **Deriving the secret from the item key:** each recipient could compute the secrets of the item's other shares, and the item key would be encrypted under a key derived from itself. The team key is available to the same members, without either.
+- **Several server-side links, all carrying the item key:** separate rules per link, but a permanent key in each.
+- **An optional `shareId` on `shareLinkKey`:** forgetting it would return the permanent key.
+- **A passcode in the derivation** (D-22's split keys): it needs an evaluation budget for people with no account. A later `v` of `share` can add it.
+
+Consequence: a product decision. What it closes takes two events, a leaked link and a later leak of the content, which the threat model accepted (TH-23). No suite, stored record, released link or key store rule changes. For new links, integrations have four duties ([integration guide](integration.md#share-links)): store and gate the `share` record; give outsiders an item only through an active link, older links included; destroy the record to revoke; never reuse a `shareId`. Ending a share doesn't take back what someone who opened it kept, and removing a member ends no link (SP-27 Limits).

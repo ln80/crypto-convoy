@@ -43,7 +43,8 @@ TEAM  (one per team)
      │ each version sealed to its members' encryption keys, in its roster (D-37)
      ▼
 CONTENT
-  itemKey (one per item)           wrapped by a teamKey version; may travel in a share link
+  itemKey (one per item)           wrapped by a teamKey version; may travel in a share link (older form)
+     └─ share secret (one per link share)  derived from the teamKey version; wraps the itemKey, travels in its link (D-71)
   inbox key pair (one per inbox)   private key wrapped by a teamKey version; public key in the inbox link
      └─ contentKey (one per submission)   sealed to the inbox public key by the sender
 ```
@@ -189,10 +190,25 @@ Removed before release (D-66): a team's roots are the anchor floor in the member
 | Algorithm | 256-bit key for XChaCha20-Poly1305 secretstream (a streaming mode that handles content of any size in chunks). |
 | Generation | Random, inside the library, when an item draft starts (D-27). |
 | Storage | Wrapped by the team key version current when the draft is sealed, in the item's `item` record, a key record in the key store. That record also lists the item's parts (the manifest, D-16), authenticated with the wrap. The parts themselves are content, stored by the integration (D-25). |
-| Access | Members who can open that team key version, and anyone holding a share link to the item. |
+| Access | Members who can open that team key version, and anyone who opens a share link to the item. |
 | Rotation | None. Items never change: new content is a new item with a new key, so content written after a rotation never uses a key a removed member could hold. |
 | Recovery | Through the team key. |
-| Destruction | When the integration deletes the item's records. A copy given in a share link can't be taken back. |
+| Destruction | When the integration deletes the item's records. A copy someone took from a share link can't be taken back. |
+
+### Share secret
+
+Not released yet (D-71).
+
+| Attribute | Value |
+| --- | --- |
+| Purpose | Wraps the item key for the holders of one link (§4.12). |
+| Algorithm | Keyed BLAKE2b-256, derived from the item's team key version with its own label; used with XChaCha20-Poly1305. |
+| Generation | Derived when a member creates a share or shows its link again. |
+| Storage | Never stored by the library. It travels in the share's link. |
+| Access | Members who can open that team key version, and anyone holding the link. |
+| Rotation | None: a new link is a new share, with a new `shareId`. |
+| Recovery | Re-derived. |
+| Destruction | It stops opening anything once the integration destroys the `share` record (SP-27). |
 
 ### Inbox key pair
 
@@ -286,6 +302,7 @@ The blast radius of each leak, and its remedy:
 | One team's member keys | Every version of that team's key given to the member, and every earlier version | Re-key in that team, approved by an owner, then rotate the team key (SP-12) |
 | One `teamKey` version | That version, every earlier one, their items and inboxes | Rotate the team key; replace inboxes (SP-06, TH-30) |
 | One `itemKey` | That item only | Delete the item if appropriate |
+| One share link (D-71) | That item, while the integration serves the share; for good once someone opened it and kept the item key | End that share (SP-27 Limits) |
 | One inbox private key | Every submission to that inbox, including later ones (TH-30) | Replace the inbox |
 | One `contentKey` | That submission only | None |
 
@@ -431,7 +448,8 @@ Every record private to the account is deleted: its unlock wraps and its wrapped
 1. A member starts a draft: the library generates an `itemKey`.
 2. Each part is encrypted under it as it is read, buffered or as a stream of chunks, and the integration stores the ciphertext where it wants (D-25, D-27).
 3. The member seals the draft with the item's id: the library wraps the `itemKey` under the current team key version, with the list of parts, and stores that key record. The record makes the parts openable.
-4. To share by link, the library encodes the `itemKey` for the link fragment. The recipient gets the key record from wherever the integration serves it, and opens that item's parts and nothing else.
+4. To share by link, the library derives the share's secret for the link fragment and returns the `share` record, which the integration stores (D-71, not released yet). The recipient gets the `share` and `item` records from wherever the integration serves them, and opens that item's parts and nothing else.
+5. To end one link, the integration destroys its `share` record; the item's other links keep working. Links of the older form carry the `itemKey` itself: they end only by a server rule.
 
 ### Receiving a submission
 
