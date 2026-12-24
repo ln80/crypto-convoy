@@ -132,7 +132,7 @@ The library produces content and takes it back; the integration stores and serve
 
 ### Share links
 
-> `shareItem` and `openShare` are not released yet (D-71). Until then, links use `shareLinkKey`, which every later version keeps reading.
+> 1.2.0 opens these links with `openShare`; `shareItem`, which creates them, is not released yet (D-71). Update the page that opens links first. Until then, new links use `shareLinkKey`, which every later version keeps reading.
 
 One item can have several links. Your product keeps a row per share: its `shareId`, the `share` record, and whatever helps people tell links apart, such as a name, who created it, when, and when it was last opened. Take the creation date from your server's clock; the record carries none. The library never lists shares.
 
@@ -217,4 +217,4 @@ Servers verify signatures only as defence in depth, but should do it exactly as 
 | `canonical.v1.json`, `link.v1.json` | Encodings |
 | `team-key.v1.json` | Signature checks and chain rules, if the server checks them |
 | `pin-key.v1.json` | The OPRF evaluation |
-| `wrap.v1.json`, `seal.v1.json`, `stream.v1.json`, `item.v1.json`, `share.v1.json` (not released yet), `submission.v1.json`, `recovery-key.v1.json` | Clients in other languages |
+| `wrap.v1.json`, `seal.v1.json`, `stream.v1.json`, `item.v1.json`, `share.v1.json`, `submission.v1.json`, `recovery-key.v1.json` | Clients in other languages |

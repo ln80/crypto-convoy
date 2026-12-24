@@ -978,7 +978,7 @@ Warnings that name an online remedy (`recovery-key-mismatch`, `rekey-needed`, `f
 
 ## D-71: Each share link has its own secret
 
-Status: Accepted; not implemented yet. Amends D-22 for new links. Design review: `.agents/reviews/089-design-per-share-keys.md`.
+Status: Accepted; readers released in 1.2.0, `shareItem` not released yet. Amends D-22 for new links. Design review: `.agents/reviews/089-design-per-share-keys.md`.
 
 Problem: a share link carries the item's own key (D-22), so every link to an item is the same permanent secret. An integration that offers several links per item (one sent by email, one embedded in another site) can end one only by a server rule, and an ended link still opens the content if the ciphertext leaks later.
 

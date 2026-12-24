@@ -503,7 +503,7 @@ Removed before release (D-32, superseded by D-68): an invite is a link value (§
 
 ### 4.12 `share`
 
-> Not released yet: readers ship first, then writers (§10, D-71).
+> Readers are released in 1.2.0, and this format is frozen from there. The writer, `shareItem`, follows in a later version (§10, D-71).
 
 One link share of an item: the item key, wrapped under a secret that only this share's link carries. It isn't a key record: the library returns it, and the integration stores it and serves it to the link's holders (D-25).
 
@@ -802,7 +802,7 @@ A ciphertext that doesn't match its manifest entry, or a part the integration ca
 
 ### 7.3 Sharing an item by link
 
-Each link is a **share** with its own secret (D-71), so an item can have several links, each turned off on its own. Not released yet (§4.12): until then, links use the older form below.
+Each link is a **share** with its own secret (D-71), so an item can have several links, each turned off on its own. 1.2.0 opens these links; `shareItem` isn't released yet (§4.12): until then, new links use the older form below.
 
 **Create, or show again.** `shareItem(itemId, shareId)`:
 
@@ -1026,7 +1026,7 @@ team.openSubmission(inboxId, submissionId, submission) → opened: createdAt, pa
 
 // Outside the team: no account and no store. teamId and itemId/inboxId come from the
 // link's path, linkKey from its fragment (takeLinkKey() in a browser).
-linkClient.openShare(linkKey, teamId, itemId, shareId, shareRecord, itemRecord) → opened   // §7.3, D-71; not released yet
+linkClient.openShare(linkKey, teamId, itemId, shareId, shareRecord, itemRecord) → opened   // §7.3, D-71
 linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord) → opened   // links of the older form, always readable
 linkClient.beginSubmission(linkKey, teamId, inboxId) → draft  // seal(submissionId) → submission record
 ```
@@ -1062,7 +1062,7 @@ A write that a server rule refuses (write-once, current version, the expected ac
 
 ## 13. Test vectors
 
-Frozen JSON files under `test/vectors/`, each with inputs (including fixed random values), intermediate values and outputs. A change to a released vector means stored data would break. Protocol v1 is released with the library's 1.0.0. Before it, `item.v1.json` and `submission.v1.json` were regenerated for D-26, `team-key.v1.json`, `recovery-key.v1.json` and `link.v1.json` for D-33, D-34, D-37 and D-38, `team-key.v1.json` again for D-46, and `transfer.v1.json` for D-48; every vector is frozen from 1.0.0 on.
+Frozen JSON files under `test/vectors/`, each with inputs (including fixed random values), intermediate values and outputs. A change to a released vector means stored data would break. Protocol v1 is released with the library's 1.0.0. Before it, `item.v1.json` and `submission.v1.json` were regenerated for D-26, `team-key.v1.json`, `recovery-key.v1.json` and `link.v1.json` for D-33, D-34, D-37 and D-38, `team-key.v1.json` again for D-46, and `transfer.v1.json` for D-48; every vector is frozen from 1.0.0 on, and `share.v1.json` from 1.2.0 (D-71).
 
 | File | Covers |
 | --- | --- |
