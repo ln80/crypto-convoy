@@ -70,7 +70,7 @@ for await (const chunk of opened.partStream(1, () => yourApi.downloadStream(id, 
 
 `part` is buffered: all of it or an error. A part above `settings.maxBufferedSize` (default 64 MiB) is refused before your fetcher is called. `partStream` yields authenticated chunks and ends with an error if the content is incomplete; discard what you received in that case. A read still waiting for its fetcher when you `close()` the item fails with `DECRYPTION_FAILED`: don't report that one as tampering (review 063 C). A `partStream` you started reading before `close()` keeps its own key and finishes (review 069 B). A source you pass to `addPartStream` must hand over a new buffer for each chunk: one it reuses changes what is encrypted (review 065 D).
 
-A link holder gets the key from the fragment (`takeLinkKey()`) and the item's key record from you, by whatever route you choose: `linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord)`. Links made as shares will open with `openShare` ([below](#share-and-inbox-links)).
+A link holder opens an item with `linkClient.openShare`, from the link's secret and the two records you serve ([below](#share-and-inbox-links)).
 
 ### Reading with no server: an export the user keeps
 
@@ -166,9 +166,9 @@ Your `RecordStore` signals a refused write with `StoreConflictError`, and your `
 
 ### Share and inbox links
 
-Put `shareLinkKey()` and `createInbox().linkKey` values in the URL **fragment**. To show an inbox's link again later, call `inboxLinkKey(inboxId)`: it checks the stored record, so your server can't choose the key (D-67). On the page that opens them, call `takeLinkKey()` first: it reads the fragment and removes it from the address bar and the current history entry (the browser's history may still keep the full address). For a page that must survive a reload, `takeLinkKey({ keep: true })` leaves a valid key in the address: the page's scripts can read it, the screen shows it, and a copied address carries it (D-22). Follow the share-link checklist in [scope.md](scope.md#what-the-integration-does).
+Put `shareItem().linkKey` and `createInbox().linkKey` values in the URL **fragment**. To show an inbox's link again later, call `inboxLinkKey(inboxId)`: it checks the stored record, so your server can't choose the key (D-67). On the page that opens them, call `takeLinkKey()` first (`takeLinkKey({ kind: "share" })` for a share): it reads the fragment and removes it from the address bar and the current history entry (the browser's history may still keep the full address). Keep the value it returns in memory: a second call finds no fragment and returns `null`. For a page that must survive a reload, `takeLinkKey({ keep: true })` leaves a valid key in the address: the page's scripts can read it, the screen shows it, and a copied address carries it (D-22). Follow the share-link checklist in [scope.md](scope.md#what-the-integration-does).
 
-**Coming (D-71): several links per item.** Each link gets its own secret, so you can list an item's links and revoke one while the others keep working. 1.2.0 can open these links (`takeLinkKey({ kind: "share" })`, `openShare`); `shareItem`, which creates them, is not released yet. Update the page that opens links before anything creates one:
+**Several links per item (D-71).** Each link has its own secret, so you can list an item's links and revoke one while the others keep working. The page that opens them needs 1.2.0 or later: update it before anything creates one.
 
 ```ts
 const { linkKey, shareRecord } = await team.shareItem(itemId, shareId); // store shareRecord; call again to show the same link
@@ -178,7 +178,7 @@ const secret = takeLinkKey({ kind: "share" });
 const opened = linkClient.openShare(secret, teamId, itemId, shareId, shareRecord, itemRecord);
 ```
 
-`shareLinkKey(itemId)` stays available and becomes deprecated for new links: it returns the item's own key, the same in every link. Links already sent keep opening with `openSharedItem`. Your duties are in the [integration guide](integration.md#share-links).
+`shareLinkKey(itemId)` stays available, deprecated for new links: it returns the item's own key, the same in every link. Links already sent keep opening: `takeLinkKey()`, then `linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord)`. Deploy pages that call `openShare` before anything calls `shareItem`: an older page refuses the new links. Your duties are in the [integration guide](integration.md#share-links).
 
 ### Integrating a server
 

@@ -38,7 +38,6 @@ export function shareSecret(suite: Suite, teamKey: Uint8Array, context: ShareCon
   return suite.keyedHash(teamKey, labelled("share-secret", ...shareContext(context)));
 }
 
-/** Not reachable from the public API yet: readers ship first (§10, plan 048). */
 export function createShare(suite: Suite, context: ShareContext, secret: Uint8Array, itemKey: Uint8Array, item: SharedItem): Share {
   assertLive(suite, itemKey);
   return { v: 1, suite, ...context, wrappedItemKey: wrap(suite, secret, "share-item-key", wrapContext(context, item), itemKey) };

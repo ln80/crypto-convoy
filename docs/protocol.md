@@ -503,7 +503,7 @@ Removed before release (D-32, superseded by D-68): an invite is a link value (§
 
 ### 4.12 `share`
 
-> Readers are released in 1.2.0, and this format is frozen from there. The writer, `shareItem`, follows in a later version (§10, D-71).
+> Readable from 1.2.0, where this format is frozen, and written from 1.3.0 (§10, D-71).
 
 One link share of an item: the item key, wrapped under a secret that only this share's link carries. It isn't a key record: the library returns it, and the integration stores it and serves it to the link's holders (D-25).
 
@@ -514,7 +514,7 @@ One link share of an item: the item key, wrapped under a secret that only this s
 | `wrappedItemKey` | `wrap` output |
 
 Protection:
-- `shareSecret` = keyed BLAKE2b-256(key = `teamKey_n`, message = `enc(string label("share-secret"), teamId, itemId, shareId)`), where n is the `teamKeyVersion` of the item's `item` record (§4.7).
+- `shareSecret` = keyed BLAKE2b-256(key = `teamKey_n`, message = `enc(string label("share-secret"), teamId, itemId, shareId)`), where n is the `teamKeyVersion` of the item's `item` record (§4.7). It is derived with that record's `suite`, whatever suite the `share` record is written in, so a link shown again after a suite change is the same.
 - `wrappedItemKey = wrap(shareSecret, "share-item-key", teamId, itemId, shareId, bytes manifestHash, itemKey)`, where `manifestHash` = BLAKE2b-256(`wrappedManifest.nonce ‖ wrappedManifest.ciphertext`) of the item's `item` record, as in §4.7, computed with that record's `suite`.
 
 The hash ties the share to the item's content: every link of the item gives its holder the item key, and without it, one of them with whoever serves the records could give another link's holder a new manifest (review 092 B). An `item` record is write-once, so a share never goes stale.
@@ -802,7 +802,7 @@ A ciphertext that doesn't match its manifest entry, or a part the integration ca
 
 ### 7.3 Sharing an item by link
 
-Each link is a **share** with its own secret (D-71), so an item can have several links, each turned off on its own. 1.2.0 opens these links; `shareItem` isn't released yet (§4.12): until then, new links use the older form below.
+Each link is a **share** with its own secret (D-71), so an item can have several links, each turned off on its own.
 
 **Create, or show again.** `shareItem(itemId, shareId)`:
 
@@ -1017,7 +1017,7 @@ draft.seal(itemId)                        // stores the item record; retried onc
 team.openItem(itemId)                     → opened: parts' meta and sizes
 opened.part(index, source)                → plaintext     // source: bytes, chunks, or a fetcher
 opened.partStream(index, source)          → authenticated chunks
-team.shareItem(itemId, shareId)           → { linkKey, shareRecord }   // creates a share, or shows its link again (§7.3, D-71; not released yet)
+team.shareItem(itemId, shareId)           → { linkKey, shareRecord }   // creates a share, or shows its link again (§7.3, D-71)
 team.shareLinkKey(itemId)                 → string        // deprecated for new links: the item's own key (§7.3)
 team.createInbox(inboxId)                 → { linkKey }   // retried once if the version moved (§7.4)
 team.inboxLinkKey(inboxId)                → string        // the stored record's, checked (§7.4, D-67)

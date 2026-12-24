@@ -8,7 +8,7 @@ Answers: **what security guarantees must always hold?**
 
 [threat-model.md](threat-model.md) names the attacks. This document states what must stay true despite them, under which assumptions, and how each guarantee is checked. It is the reference for security tests and reviews: a property is useful only if a test can fail when it breaks.
 
-Properties marked *deferred* depend on a decision that isn't in v1, or isn't implemented yet ([decisions.md](decisions.md)); released versions don't claim them. A **Limit** line in an entry states what the property does *not* cover; it's part of the guarantee, not a footnote. Each property has a stable id `SP-01`, `SP-02`, and so on. Tests, vectors and pull requests cite those ids. How each property is achieved belongs in [key-hierarchy.md](key-hierarchy.md) and [protocol.md](protocol.md); this document only says *what*.
+Properties marked *deferred* depend on a decision that isn't in v1 ([decisions.md](decisions.md)); v1 doesn't claim them. A **Limit** line in an entry states what the property does *not* cover; it's part of the guarantee, not a footnote. Each property has a stable id `SP-01`, `SP-02`, and so on. Tests, vectors and pull requests cite those ids. How each property is achieved belongs in [key-hierarchy.md](key-hierarchy.md) and [protocol.md](protocol.md); this document only says *what*.
 
 ## Audience
 
@@ -52,7 +52,7 @@ Developers, testers, reviewers, auditors.
 | SP-24 | An invite proof shows a joiner's keys came from an owner's invite link |
 | SP-25 | An open vault alone can't change the account's credentials |
 | SP-26 | A session can't destroy an account's private records |
-| SP-27 | A destroyed share's link opens nothing (deferred, D-71) |
+| SP-27 | A destroyed share's link opens nothing |
 
 ---
 
@@ -131,10 +131,9 @@ Limits:
 
 Assumptions: AS-01. The integration destroys the record, gives outsiders the item only through an active link, and never reuses a `shareId`.
 
-Status: deferred until members can create shares (D-71, plan 048 step 4). Not claimed by released versions.
-
 Verification:
-- `test/security/share-links.test.ts`: two shares of one item, one destroyed; its link with every other record; records swapped between shares, items and teams; the limits on someone who opened a share and on a reused id. With `shareItem`: the server's view holds no share secret.
+- `test/security/share-links.test.ts`: two shares of one item, one destroyed; its link with every other record; records swapped between shares, items and teams; `shareItem` by any member who can read the item, writing nothing; the limits: someone who opened a share, a reused id, a removed member.
+- `test/security/server-view.test.ts`: what the server stores holds no share secret.
 - `test/vectors/share.v1.json`, replayed by `test/compatibility/share.vectors.test.ts`.
 
 Related threats: TH-23.

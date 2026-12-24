@@ -20,6 +20,9 @@ await draft.seal("i");
 
 const client = await createLinkClient();
 const shared = client.openSharedItem(await team.shareLinkKey("i"), "t", "i", await server.anonymous().get({ type: "item", teamId: "t", itemId: "i" }));
+const link = await team.shareItem("i", "s");
+const fromLink = client.openShare(link.linkKey, "t", "i", "s", link.shareRecord, await server.anonymous().get({ type: "item", teamId: "t", itemId: "i" }));
+if (new TextDecoder().decode(await fromLink.part(0, ciphertext)) !== "ok") throw new Error("package smoke test failed: shareItem");
 const receiver = await createTeamKeyReceiver("a", "t");
 const page = await receiver.openTeam({ store: server.as("a"), anchors: new MemoryLocalKeyStore() }, await vault.exportTeamKeys("t", receiver.request));
 const fromPage = await (await page.openItem("i")).part(0, ciphertext);

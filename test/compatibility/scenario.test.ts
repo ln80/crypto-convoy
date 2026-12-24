@@ -105,6 +105,20 @@ describe("scenario", () => {
     const shared = outsider.openSharedItem(await team.shareLinkKey(id), "team-1", id, await keyStore.anonymous().get({ type: "item", teamId: "team-1", itemId: id }));
     expect(read(await shared.part(0, product.download(id, 0)))).toBe("the secret value");
 
+    // 3b. Two links to the same item (D-71), each stored with its record; the product ends one.
+    const links = new Map<string, unknown>();
+    const fragments: Record<string, string> = {};
+    for (const shareId of ["email", "embed"]) {
+      const { linkKey: fragment, shareRecord } = await team.shareItem(id, shareId);
+      links.set(shareId, JSON.parse(JSON.stringify(shareRecord)));
+      fragments[shareId] = fragment;
+    }
+    const itemRecord = await keyStore.anonymous().get({ type: "item", teamId: "team-1", itemId: id });
+    const openLink = (shareId: string, record: unknown) => outsider.openShare(fragments[shareId]!, "team-1", id, shareId, record, itemRecord);
+    links.delete("email");
+    expect(read(await openLink("embed", links.get("embed")).part(0, product.download(id, 0)))).toBe("the secret value");
+    expect(() => openLink("email", { ...(links.get("embed") as object), shareId: "email" })).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+
     // 4. Intake: an inbox, an anonymous sender, the envelope sent at finalize with the server's id.
     const { linkKey } = await team.createInbox("request-1");
     const intake = outsider.beginSubmission(linkKey, "team-1", "request-1");

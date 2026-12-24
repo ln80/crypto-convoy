@@ -3,12 +3,13 @@
  * SP-01: a draft is closed while it seals (review 063 B); a stream never starts once its draft is discarded (review 065 B).
  * SP-01: `close()` while a write awaits its team key never stores a record under a wiped key (review 067 B).
  * SP-01: `lock()` while a vault call runs never wraps keys under a wiped account key (review 069 A); a part stream started before `close()` keeps its key (review 069 B); a closed session stays closed (review 069 C).
+ * SP-27: the server stores a share's record, never its secret (D-71).
  * Threats: TH-01, TH-29.
  */
 import { vaultInternals } from "../../src/account/vault.js";
 import { sessionInternals } from "../../src/team/session.js";
 import { describe, expect, it } from "vitest";
-import { decodeLinkKey } from "../../src/encoding/link.js";
+import { decodeLinkKey, decodeShareSecret } from "../../src/encoding/link.js";
 import { bundleOf, unguardedSuite } from "../support/forge.js";
 import { outsider } from "../support/link-client.js";
 import { ContentStore } from "../support/content-store.js";
@@ -56,7 +57,10 @@ describe("SP-01: no key that opens items, and no plaintext, in the key store or 
 
     const session = await alice.vault.openTeam("team-1");
     const internals = sessionInternals(session);
+    const share = await session.shareItem("item-1", "share-1");
+    content.putRecord("share-1", share.shareRecord);
     const secrets: Uint8Array[] = [
+      decodeShareSecret(share.linkKey),
       ...plaintexts,
       vaultInternals(alice.vault).account().key,
       (await alice.localKeys.getDevice("alice"))!.deviceKey,
