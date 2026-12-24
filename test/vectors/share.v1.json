@@ -1,0 +1,344 @@
+{
+  "file": "share.v1",
+  "covers": "Protocol §4.12 share, §3.5 share secrets, D-71",
+  "teamKey": "702b7df3cff9c429ba0825976339f07b4af7ca8d64d4ff27a8e17643ed3eafb2",
+  "itemKey": "b4c4de9337cf49b5a38bf3db1b551a1888bdc650255bf43d4169e19b77476c66",
+  "teamId": "team-1",
+  "itemId": "item-1",
+  "shareId": "share-1",
+  "payload": "0000001d63727970746f2d636f6e766f792f76312f73686172652d736563726574000000067465616d2d31000000066974656d2d310000000773686172652d31",
+  "shareSecret": "59693632d073d8ea6ac8ee4d272c24d7935b742bac9b4da64d4f32c10fd16a37",
+  "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajc",
+  "nonce": "cbf3228dd882703147d7f2e62bffd27ef421c44d8d271522",
+  "record": {
+    "v": 1,
+    "suite": "cc1",
+    "type": "share",
+    "teamId": "team-1",
+    "itemId": "item-1",
+    "shareId": "share-1",
+    "wrappedItemKey": {
+      "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+      "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+    }
+  },
+  "itemRecord": {
+    "v": 1,
+    "suite": "cc1",
+    "type": "item",
+    "teamId": "team-1",
+    "itemId": "item-1",
+    "teamKeyVersion": 1,
+    "createdBy": "alice",
+    "createdAt": 1700000600,
+    "wrappedManifest": {
+      "nonce": "Yrk6Rwx1YNsjPnpzRJlVW4GIoj3_OKGp",
+      "ciphertext": "DAbAFczHQAhl3our6yODvj9Jc6HTTJWzLHDLU_sF0IigONWx_7bWSHvnFSN_kCEgPoOT0WOKVm3m_d8xJyxpvK1GNdKkn9Cc"
+    },
+    "wrappedItemKey": {
+      "nonce": "vcy2I1Gdr7qaSDvEy-c7CA6AtO1gvUSC",
+      "ciphertext": "iktihmDcjQPUMO5w5OFCv1Ch0Ghp6tGxdGE2ZJ41hsnGuhTY-6SzIKOTJObCdAoL"
+    }
+  },
+  "part": {
+    "ciphertext": "d98408f30c1d7d911f572d83f2fd929a59253766190dcb7db4d777795b1a8ce79929148c3127d4d78b64b18126dfdb5d6adf746f2ba8",
+    "plaintext": "68656c6c6f2c20636c69656e74"
+  },
+  "derivations": [
+    {
+      "name": "another share",
+      "teamKey": "702b7df3cff9c429ba0825976339f07b4af7ca8d64d4ff27a8e17643ed3eafb2",
+      "teamId": "team-1",
+      "itemId": "item-1",
+      "shareId": "share-2",
+      "linkKey": "2yatsgk1ZTkYqP5f0NLvC_dyei35M5wTmJMqGlPdBdVg"
+    },
+    {
+      "name": "another item",
+      "teamKey": "702b7df3cff9c429ba0825976339f07b4af7ca8d64d4ff27a8e17643ed3eafb2",
+      "teamId": "team-1",
+      "itemId": "item-2",
+      "shareId": "share-1",
+      "linkKey": "2afH009WxP_ywmY4MY6t7yH3IV8cAr8-HrdOhuz24Vwo"
+    },
+    {
+      "name": "another team",
+      "teamKey": "702b7df3cff9c429ba0825976339f07b4af7ca8d64d4ff27a8e17643ed3eafb2",
+      "teamId": "team-2",
+      "itemId": "item-1",
+      "shareId": "share-1",
+      "linkKey": "2bTKd9bZBWSqmK8U85Bz_6rnhJY3wXIzhCaZGNo-MWWo"
+    },
+    {
+      "name": "another team key version",
+      "teamKey": "28e4de42ed5f2522d0e43021debfcd1597916254b617612ba472a663129db8a7",
+      "teamId": "team-1",
+      "itemId": "item-1",
+      "shareId": "share-1",
+      "linkKey": "2PGAINtJBY6l7KhhuwTEgjoAutbC7Rcm-pI8fradnIMQ"
+    },
+    {
+      "name": "ids beyond ASCII",
+      "teamKey": "702b7df3cff9c429ba0825976339f07b4af7ca8d64d4ff27a8e17643ed3eafb2",
+      "teamId": "équipe",
+      "itemId": "élément/1",
+      "shareId": "共有",
+      "linkKey": "2sSCeJDR5T1hnDaq8_PpwNznRPLksgYREBTBnLdAwUy4"
+    }
+  ],
+  "refused": [
+    {
+      "name": "record of another share",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-2",
+        "wrappedItemKey": {
+          "nonce": "nsMpztQ0a4xlWFpSHPPRNmZ7bcC_Lf82",
+          "ciphertext": "qZRtMSqLtCrJ0kkZTCLqnEijy_CkihDIs0xcYJUSUvA7DjErGdeiPpcWw1KpplR8"
+        }
+      },
+      "error": "TRUST_FAILURE",
+      "reason": "context_mismatch"
+    },
+    {
+      "name": "record of another item",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-2",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "zJzOyZJuTODCEGOxW37JqsrKLuJ7AGh_",
+          "ciphertext": "zSL4fPYVtiNlJr1QKC2Ems_qhhi2EqQWFWppxwzIfPOMEvUMgV0gquvI2XGn0_KL"
+        }
+      },
+      "error": "TRUST_FAILURE",
+      "reason": "context_mismatch"
+    },
+    {
+      "name": "record of another team",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-2",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "iHLOfDawBMOr7FNlHAfiVj1U2UgpfyTF",
+          "ciphertext": "vydk-Mf8Zi6yNp22fi-OcKuLgBd-e1c-zjlCmWyo1Tpd7McSRHsOGQaG7VKejfkL"
+        }
+      },
+      "error": "TRUST_FAILURE",
+      "reason": "context_mismatch"
+    },
+    {
+      "name": "record and link of another share, under these ids",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "nsMpztQ0a4xlWFpSHPPRNmZ7bcC_Lf82",
+          "ciphertext": "qZRtMSqLtCrJ0kkZTCLqnEijy_CkihDIs0xcYJUSUvA7DjErGdeiPpcWw1KpplR8"
+        }
+      },
+      "linkKey": "2yatsgk1ZTkYqP5f0NLvC_dyei35M5wTmJMqGlPdBdVg",
+      "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "record and link of another item, under these ids",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "zJzOyZJuTODCEGOxW37JqsrKLuJ7AGh_",
+          "ciphertext": "zSL4fPYVtiNlJr1QKC2Ems_qhhi2EqQWFWppxwzIfPOMEvUMgV0gquvI2XGn0_KL"
+        }
+      },
+      "linkKey": "2afH009WxP_ywmY4MY6t7yH3IV8cAr8-HrdOhuz24Vwo",
+      "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "record and link of another team, under these ids",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "iHLOfDawBMOr7FNlHAfiVj1U2UgpfyTF",
+          "ciphertext": "vydk-Mf8Zi6yNp22fi-OcKuLgBd-e1c-zjlCmWyo1Tpd7McSRHsOGQaG7VKejfkL"
+        }
+      },
+      "linkKey": "2bTKd9bZBWSqmK8U85Bz_6rnhJY3wXIzhCaZGNo-MWWo",
+      "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "link of another share",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+        }
+      },
+      "linkKey": "2yatsgk1ZTkYqP5f0NLvC_dyei35M5wTmJMqGlPdBdVg",
+      "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "wrapped key of 31 bytes",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "rspLy7ulJism0Kq85dBj8vi82mff0adT",
+          "ciphertext": "WpOBKZggl9wO7eFhYIxUBDSUQ47Q1TjHVQAsSfbTagpn4eevfQC36NtGg13XTE8"
+        }
+      },
+      "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "wrapped key of 33 bytes",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "9zHhSCaFi0o7Ghv4c_2tvyQ1jak4qP6Y",
+          "ciphertext": "iPm32qYK2ugsXxDT2QnHsWA-9FbWEz_JlVmccppMMIF0OPBITC-L1TFQDrw_Vuug4A"
+        }
+      },
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "item key given as a share secret",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+        }
+      },
+      "linkKey": "1tMTekzfPSbWji_PbG1UaGIi9xlAlW_Q9QWnhm3dHbGY",
+      "error": "UNSUPPORTED_VERSION"
+    },
+    {
+      "name": "unknown prefix",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+        }
+      },
+      "linkKey": "3WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajc",
+      "error": "UNSUPPORTED_VERSION"
+    },
+    {
+      "name": "secret of 31 bytes",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+        }
+      },
+      "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rag",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "secret of 33 bytes",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+        }
+      },
+      "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_RajcA",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "padded secret",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+        }
+      },
+      "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajc=",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "empty link value",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+        }
+      },
+      "linkKey": "",
+      "error": "MALFORMED_RECORD"
+    }
+  ]
+}

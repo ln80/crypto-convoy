@@ -4,6 +4,7 @@ import { parseInbox } from "../../src/records/inbox.js";
 import { parseItem } from "../../src/records/item.js";
 import { parseMemberKeys } from "../../src/records/member-keys.js";
 import { parseMemberKeysWrap } from "../../src/records/member-keys-wrap.js";
+import { parseShare } from "../../src/records/share.js";
 import { parseSubmission } from "../../src/records/submission.js";
 import { parseTeamKeyVersion } from "../../src/records/team-key-version.js";
 import type { SampleType } from "./records.js";
@@ -15,6 +16,7 @@ export function parsers(submissionId: string): Record<SampleType, (json: unknown
     "member-keys-wrap": (j) => parseMemberKeysWrap(j, { accountId: "alice", teamId: "team-1", accountKeyVersion: 1 }),
     "team-key-version": (j) => parseTeamKeyVersion(j, { teamId: "team-1" }),
     item: (j) => parseItem(j, { teamId: "team-1", itemId: "item-1" }),
+    share: (j) => parseShare(j, { teamId: "team-1", itemId: "item-1", shareId: "share-1" }),
     inbox: (j) => parseInbox(j, { teamId: "team-1", inboxId: "inbox-1" }),
     submission: (j) => parseSubmission(j, { teamId: "team-1", inboxId: "inbox-1", submissionId }),
   };

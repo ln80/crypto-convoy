@@ -1,6 +1,6 @@
 # Plan 048: per-share keys
 
-Status: approved by the user (2026-12-24), as an exception to the action rule: DoConvoy will offer several links per secret, and shares ship before the first embed. Design: [review 089](../reviews/089-design-per-share-keys.md). Spec: D-71, done. No library code yet.
+Status: approved by the user (2026-12-24), as an exception to the action rule: DoConvoy will offer several links per secret, and shares ship before the first embed. Design: [review 089](../reviews/089-design-per-share-keys.md). Spec (D-71) and readers done, not released; writers next.
 
 ## Answers
 
@@ -137,8 +137,8 @@ Not affected: intake links, submissions, the export reader, and the passcode, wh
 ## Steps
 
 1. **Spec (done):** a decision amending D-22; TH-23 and TH-50; SP-01's Limit and a new property (goal 2, with its limits); key hierarchy; protocol §1, §3.5, new §4.12, §7.3, §8, §12, §13; `scope.md`, `integration.md`, `using.md`; the forgeability table.
-2. **Vectors:** `share.v1.json`: the derivation, the record, the link value, and refused cases (another team, item or share; wrong prefix or length).
-3. **Readers:** parser, link value, `openShare`, `takeLinkKey`, fuzzing. Release.
+2. **Vectors (done):** `share.v1.json`: the derivation, the record, the link value, and refused cases (another team, item or share; wrong prefix or length).
+3. **Readers (done, not released):** parser, link value, `openShare`, `takeLinkKey`, fuzzing. Release.
 4. **Writers:** `shareItem`, which holds its copy of the team key across awaits: a secret derived from a wiped (zero) key would be public (reviews 067 B, 090 D); mark `shareLinkKey` `@deprecated`, with no removal date. Release.
 5. **Security tests:** the server's view holds no share secret or item key; records swapped between shares; a revoked link with every other record; no key left after `close()` or a failure; `"1"` links and every existing vector unchanged.
 6. `change` review, then DoConvoy.
@@ -147,8 +147,12 @@ Not affected: intake links, submissions, the export reader, and the passcode, wh
 
 **Step 1, spec (2026-12-24).** D-71 amends D-22. New §4.12 and SP-27, deferred until the code exists so the traceability test doesn't claim it. No new threat: TH-23 and TH-50 cover it. New calls are marked "not released yet" everywhere.
 
-`test/unit/encoding.test.ts` compares the §1 label table with `src/encoding/labels.ts`: it fails on this branch until step 3 adds `share-secret` and `share-item-key` there, right after `part-ref`. Don't merge the spec alone.
-
 [Review 090](../reviews/090-change-per-share-keys.md) (`change`): two texts fixed; the label test and a key-lifetime check are left to the code.
+
+**Steps 2 and 3, vectors and readers (2026-12-24).** `share.v1.json`, from a generator that uses only libsodium. `records/share.ts`, `encodeShareSecret` and `decodeShareSecret`, `openShare`, `takeLinkKey({ kind: "share" })`. No dependency, port, error or existing call changes.
+
+- The derivation and the record builder are in `records/share.ts` too, since the vectors and tests need them. Nothing public reaches them until step 4. Both refuse a wiped key, half of 090-D; the other half, holding a copy across awaits, is `shareItem`'s.
+- SP-27 stays deferred: its test file exists, but members can't create shares yet. Step 4 adds the server's view and removes the status.
+- Eleven rules were broken one by one, each caught by a test.
 
 Plan 047 also planned to use D-71 and prefix `"2"`: it takes the next free ones.

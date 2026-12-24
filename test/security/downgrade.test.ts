@@ -3,7 +3,7 @@
  * Threats: TH-24.
  */
 import { describe, expect, it, vi } from "vitest";
-import { decodeAnchor, decodeLinkKey } from "../../src/encoding/link.js";
+import { decodeAnchor, decodeLinkKey, decodeShareSecret } from "../../src/encoding/link.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { suiteFor } from "../../src/suites/registry.js";
 import { parsers } from "../support/parsers.js";
@@ -20,6 +20,10 @@ describe("SP-17: unknown suites and link formats are refused", () => {
   it.each(["0", "2", "9", "a", "-"])("refuses link prefix %s", (prefix) => {
     expect(() => decodeLinkKey(prefix + key.slice(1))).toThrow(unsupported);
     expect(() => decodeAnchor(prefix + key.slice(1))).toThrow(unsupported);
+  });
+
+  it.each(["0", "1", "3", "a", "-"])("refuses prefix %s as a share's secret (D-71)", (prefix) => {
+    expect(() => decodeShareSecret(prefix + key.slice(1))).toThrow(unsupported);
   });
 });
 

@@ -1,8 +1,9 @@
 // What a client outside the team can do (§7.3, §7.5): no account and no store.
 import { checkId } from "../encoding/json.js";
-import { decodeLinkKey } from "../encoding/link.js";
+import { decodeLinkKey, decodeShareSecret } from "../encoding/link.js";
 import { resolveSettings, systemClock, type Clock, type Settings } from "../ports.js";
 import { parseItem } from "../records/item.js";
+import { openShareKey, parseShare } from "../records/share.js";
 import { CURRENT_SUITE, ready } from "../suites/registry.js";
 import { newSubmissionDraft, type SubmissionDraft } from "./inbox.js";
 import { openedItem } from "./items.js";
@@ -16,6 +17,15 @@ export interface LinkClientOptions {
 
 export interface LinkClient {
   /**
+   * Opens an item from one of its shares: the link's secret (`takeLinkKey({ kind: "share" })`), and
+   * the `share` and `item` records, which the integration serves while the share is active (§7.3,
+   * D-71). Parts are then opened on demand. Call it from the page for shares, never by looking at
+   * the link's prefix. Throws `MALFORMED_RECORD`, `UNSUPPORTED_VERSION`, `TRUST_FAILURE`
+   * (`context_mismatch`), `DECRYPTION_FAILED`.
+   */
+  openShare(linkKey: string, teamId: string, itemId: string, shareId: string, shareRecord: unknown, itemRecord: unknown): OpenedItem;
+  /**
+   * For links made with `shareLinkKey`, which carry the item's own key.
    * Opens a shared item from its link key and its `item` record, which the integration serves by
    * the route it chooses (§7.3). Parts are then opened on demand. Throws `MALFORMED_RECORD`,
    * `UNSUPPORTED_VERSION`, `TRUST_FAILURE` (`context_mismatch`), `DECRYPTION_FAILED`.
@@ -30,6 +40,19 @@ export async function createLinkClient(options: LinkClientOptions = {}): Promise
   await ready();
   const ports = { suite: CURRENT_SUITE, clock: options.clock ?? systemClock, settings: resolveSettings(options.settings) };
   return {
+    openShare: (linkKey, teamId, itemId, shareId, shareRecord, itemRecord) => {
+      checkId(teamId);
+      checkId(itemId);
+      checkId(shareId);
+      const share = parseShare(shareRecord, { teamId, itemId, shareId });
+      const item = parseItem(itemRecord, { teamId, itemId });
+      const secret = decodeShareSecret(linkKey);
+      try {
+        return openedItem(ports, item, openShareKey(share, secret));
+      } finally {
+        ports.suite.wipe(secret);
+      }
+    },
     openSharedItem: (linkKey, teamId, itemId, itemRecord) => {
       // A caller's bad id is `MALFORMED_RECORD`, never a context mismatch (§9, review 073 G).
       checkId(teamId);

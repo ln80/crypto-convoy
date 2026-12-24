@@ -38,6 +38,26 @@ describe("takeLinkKey", () => {
     expect(b.calls).toEqual([[{ page: 1 }, "", "https://app.example/s"]]);
   });
 
+  it("with kind share, takes a share's secret (D-71), kept or not", () => {
+    const secret = "2" + key.slice(1);
+    const b = browser(`https://app.example/s/share-1#${secret}`);
+    expect(takeLinkKey({ ...b, kind: "share", keep: true })).toBe(secret);
+    expect(b.calls).toEqual([]);
+    expect(takeLinkKey({ ...b, kind: "share" })).toBe(secret);
+    expect(b.calls).toEqual([[{ page: 1 }, "", "https://app.example/s/share-1"]]);
+  });
+
+  it.each([
+    ["an item key", key, "UNSUPPORTED_VERSION"],
+    ["a short secret", "2abc", "MALFORMED_RECORD"],
+  ])("with kind share, refuses and removes %s, even with keep", (_, value, code) => {
+    for (const keep of [false, true]) {
+      const b = browser(`https://app.example/s/share-1#${value}`);
+      expect(() => takeLinkKey({ ...b, kind: "share", keep })).toThrow(expect.objectContaining({ code }));
+      expect(b.calls).toHaveLength(1);
+    }
+  });
+
   it("returns null and touches nothing without a fragment", () => {
     const b = browser("https://app.example/s");
     expect(takeLinkKey(b)).toBeNull();

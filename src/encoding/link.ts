@@ -1,9 +1,11 @@
-// Link values (§3.5): a one-character format version, then base64url.
+// Link values (§3.5): a one-character prefix naming the format, then base64url.
 import { malformed, unsupported } from "../errors.js";
 import { fromBase64url, toBase64url } from "./base64url.js";
 import { enc, Reader, bytes, u32 } from "./canonical.js";
 
 const PREFIX = "1";
+/** Share secrets only (D-71). */
+const SHARE_PREFIX = "2";
 const KEY_LENGTH = 32;
 const HASH_LENGTH = 32;
 
@@ -13,9 +15,9 @@ export interface Anchor {
   readonly hash: Uint8Array;
 }
 
-function body(value: string): string {
+function body(value: string, prefix = PREFIX): string {
   if (typeof value !== "string" || value.length === 0) throw malformed();
-  if (value[0] !== PREFIX) throw unsupported();
+  if (value[0] !== prefix) throw unsupported();
   return value.slice(1);
 }
 
@@ -27,6 +29,16 @@ export function encodeLinkKey(key: Uint8Array): string {
 /** Prefix and length only; an inbox key's low-order check is the caller's (§2). */
 export function decodeLinkKey(value: string): Uint8Array {
   return fromBase64url(body(value), KEY_LENGTH);
+}
+
+/** The secret of one link share (§4.12). */
+export function encodeShareSecret(secret: Uint8Array): string {
+  if (secret.length !== KEY_LENGTH) throw malformed();
+  return SHARE_PREFIX + toBase64url(secret);
+}
+
+export function decodeShareSecret(value: string): Uint8Array {
+  return fromBase64url(body(value, SHARE_PREFIX), KEY_LENGTH);
 }
 
 export function encodeAnchor(anchor: Anchor): string {

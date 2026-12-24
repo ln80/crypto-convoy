@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { team } from "../support/teams.js";
 import { outsider } from "../support/link-client.js";
+import { sampleRecords } from "../support/records.js";
 import { ContentStore } from "../support/content-store.js";
 
 const BAD = ["x".repeat(200), "a\0b", ""];
@@ -37,6 +38,17 @@ describe("readers check the ids they are given", () => {
     for (const id of BAD) {
       expect(() => client.openSharedItem(key, id, "item-1", {})).toThrow(malformed);
       expect(() => client.openSharedItem(key, "team-1", id, {})).toThrow(malformed);
+    }
+  });
+
+  it("openShare: a bad id is never a context mismatch with valid records", async () => {
+    const client = await outsider();
+    const { share, item } = sampleRecords().records;
+    const secret = "2" + "A".repeat(43);
+    for (const id of BAD) {
+      expect(() => client.openShare(secret, id, "item-1", "share-1", share, item)).toThrow(malformed);
+      expect(() => client.openShare(secret, "team-1", id, "share-1", share, item)).toThrow(malformed);
+      expect(() => client.openShare(secret, "team-1", "item-1", id, share, item)).toThrow(malformed);
     }
   });
 });
