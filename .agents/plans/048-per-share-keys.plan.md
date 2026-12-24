@@ -1,6 +1,6 @@
 # Plan 048: per-share keys
 
-Status: approved by the user (2026-12-24), as an exception to the action rule: DoConvoy will offer several links per secret, and shares ship before the first embed. Design: [review 089](../reviews/089-design-per-share-keys.md). Spec (D-71), readers and writers done; nothing released. The writers merge after the readers' release.
+Status: approved by the user (2026-12-24), as an exception to the action rule: DoConvoy will offer several links per secret, and shares ship before the first embed. Design: [review 089](../reviews/089-design-per-share-keys.md). Spec (D-71), readers (1.2.0) and writers (1.3.0) done.
 
 ## Answers
 
@@ -138,8 +138,8 @@ Not affected: intake links, submissions, the export reader, and the passcode, wh
 
 1. **Spec (done):** a decision amending D-22; TH-23 and TH-50; SP-01's Limit and a new property (goal 2, with its limits); key hierarchy; protocol §1, §3.5, new §4.12, §7.3, §8, §12, §13; `scope.md`, `integration.md`, `using.md`; the forgeability table.
 2. **Vectors (done):** `share.v1.json`: the derivation, the record, the link value, and refused cases (another team, item or share; wrong prefix or length).
-3. **Readers (done, not released):** parser, link value, `openShare`, `takeLinkKey`, fuzzing. Release.
-4. **Writers (done, not released):** `shareItem`, which holds its copy of the team key across awaits: a secret derived from a wiped (zero) key would be public (reviews 067 B, 090 D); mark `shareLinkKey` `@deprecated`, with no removal date. Release.
+3. **Readers (done, released in 1.2.0):** parser, link value, `openShare`, `takeLinkKey`, fuzzing. Release.
+4. **Writers (done, released in 1.3.0):** `shareItem`, which holds its copy of the team key across awaits: a secret derived from a wiped (zero) key would be public (reviews 067 B, 090 D); mark `shareLinkKey` `@deprecated`, with no removal date. Release.
 5. **Security tests (done):** the server's view holds no share secret or item key; records swapped between shares; a revoked link with every other record; no key left after `close()` or a failure; `"1"` links and every existing vector unchanged.
 6. `change` review (done, review 091), then DoConvoy.
 
@@ -162,5 +162,7 @@ Not affected: intake links, submissions, the export reader, and the passcode, wh
 [Review 091](../reviews/091-change-share-item.md) (`change`): a missed wipe and two texts, fixed.
 
 **The share binds the item's manifest (2026-12-24).** [Review 092](../reviews/092-adversarial-link-shares.md) (`adversarial`) found that someone who opened one link could, with the server, show forged content to people using another. The user chose to close it before 1.2.0. `share.v1.json` was regenerated, with more refused cases: no release contains it. [Review 093](../reviews/093-change-share-binds-manifest.md) (`change`): one text.
+
+**Release of the writers (2026-12-24).** doconvoy's link page runs 1.2.0 in production, so 1.3.0 can create links. Rebased on 1.2.0; the format and every vector are unchanged. Left for doconvoy: creating, listing and revoking links, and an off switch for each item's older link.
 
 Plan 047 also planned to use D-71 and prefix `"2"`: it takes the next free ones.
