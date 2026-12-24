@@ -9,6 +9,7 @@
   "payload": "0000001d63727970746f2d636f6e766f792f76312f73686172652d736563726574000000067465616d2d31000000066974656d2d310000000773686172652d31",
   "shareSecret": "59693632d073d8ea6ac8ee4d272c24d7935b742bac9b4da64d4f32c10fd16a37",
   "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajc",
+  "manifestHash": "02ea8ae8969ca35e418100d34fd3c2ebb26369b5c9be94e892b8a8b8d7237e70",
   "nonce": "cbf3228dd882703147d7f2e62bffd27ef421c44d8d271522",
   "record": {
     "v": 1,
@@ -19,7 +20,7 @@
     "shareId": "share-1",
     "wrappedItemKey": {
       "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-      "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+      "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
     }
   },
   "itemRecord": {
@@ -33,15 +34,15 @@
     "createdAt": 1700000600,
     "wrappedManifest": {
       "nonce": "Yrk6Rwx1YNsjPnpzRJlVW4GIoj3_OKGp",
-      "ciphertext": "DAbAFczHQAhl3our6yODvj9Jc6HTTJWzLHDLU_sF0IigONWx_7bWSHvnFSN_kCEgPoOT0WOKVm3m_d8xJyxpvK1GNdKkn9Cc"
+      "ciphertext": "DAbAFczHQAhl3our6yODvj9Jc6FX3O9iQaNzl0BnnX7PV_NUqyjS3kijeSsVCQJMojJrpmOKVm0n4Yorc3Rp8-UejCFJwbOO"
     },
     "wrappedItemKey": {
       "nonce": "vcy2I1Gdr7qaSDvEy-c7CA6AtO1gvUSC",
-      "ciphertext": "iktihmDcjQPUMO5w5OFCv1Ch0Ghp6tGxdGE2ZJ41hsnGuhTY-6SzIKOTJObCdAoL"
+      "ciphertext": "iktihmDcjQPUMO5w5OFCv1Ch0Ghp6tGxdGE2ZJ41hsk9-qmPiQI3-qcPhmutxyG_"
     }
   },
   "part": {
-    "ciphertext": "d98408f30c1d7d911f572d83f2fd929a59253766190dcb7db4d777795b1a8ce79929148c3127d4d78b64b18126dfdb5d6adf746f2ba8",
+    "ciphertext": "1619d76fd5433a91c5b081b51c00888a8bcf075032dfe734743a203a439fa85fc2315d430dd6216ded9f4f702159e8a40980a95e2206",
     "plaintext": "68656c6c6f2c20636c69656e74"
   },
   "derivations": [
@@ -98,7 +99,7 @@
         "shareId": "share-2",
         "wrappedItemKey": {
           "nonce": "nsMpztQ0a4xlWFpSHPPRNmZ7bcC_Lf82",
-          "ciphertext": "qZRtMSqLtCrJ0kkZTCLqnEijy_CkihDIs0xcYJUSUvA7DjErGdeiPpcWw1KpplR8"
+          "ciphertext": "qZRtMSqLtCrJ0kkZTCLqnEijy_CkihDIs0xcYJUSUvD1Ef87dAMSsNbyx3lWug_b"
         }
       },
       "error": "TRUST_FAILURE",
@@ -115,7 +116,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "zJzOyZJuTODCEGOxW37JqsrKLuJ7AGh_",
-          "ciphertext": "zSL4fPYVtiNlJr1QKC2Ems_qhhi2EqQWFWppxwzIfPOMEvUMgV0gquvI2XGn0_KL"
+          "ciphertext": "zSL4fPYVtiNlJr1QKC2Ems_qhhi2EqQWFWppxwzIfPOy64hn_1LEp1cApoRimpei"
         }
       },
       "error": "TRUST_FAILURE",
@@ -132,7 +133,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "iHLOfDawBMOr7FNlHAfiVj1U2UgpfyTF",
-          "ciphertext": "vydk-Mf8Zi6yNp22fi-OcKuLgBd-e1c-zjlCmWyo1Tpd7McSRHsOGQaG7VKejfkL"
+          "ciphertext": "vydk-Mf8Zi6yNp22fi-OcKuLgBd-e1c-zjlCmWyo1TrqSwkAd2IY6_QJMe4iYJQk"
         }
       },
       "error": "TRUST_FAILURE",
@@ -149,7 +150,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "nsMpztQ0a4xlWFpSHPPRNmZ7bcC_Lf82",
-          "ciphertext": "qZRtMSqLtCrJ0kkZTCLqnEijy_CkihDIs0xcYJUSUvA7DjErGdeiPpcWw1KpplR8"
+          "ciphertext": "qZRtMSqLtCrJ0kkZTCLqnEijy_CkihDIs0xcYJUSUvD1Ef87dAMSsNbyx3lWug_b"
         }
       },
       "linkKey": "2yatsgk1ZTkYqP5f0NLvC_dyei35M5wTmJMqGlPdBdVg",
@@ -166,7 +167,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "zJzOyZJuTODCEGOxW37JqsrKLuJ7AGh_",
-          "ciphertext": "zSL4fPYVtiNlJr1QKC2Ems_qhhi2EqQWFWppxwzIfPOMEvUMgV0gquvI2XGn0_KL"
+          "ciphertext": "zSL4fPYVtiNlJr1QKC2Ems_qhhi2EqQWFWppxwzIfPOy64hn_1LEp1cApoRimpei"
         }
       },
       "linkKey": "2afH009WxP_ywmY4MY6t7yH3IV8cAr8-HrdOhuz24Vwo",
@@ -183,7 +184,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "iHLOfDawBMOr7FNlHAfiVj1U2UgpfyTF",
-          "ciphertext": "vydk-Mf8Zi6yNp22fi-OcKuLgBd-e1c-zjlCmWyo1Tpd7McSRHsOGQaG7VKejfkL"
+          "ciphertext": "vydk-Mf8Zi6yNp22fi-OcKuLgBd-e1c-zjlCmWyo1TrqSwkAd2IY6_QJMe4iYJQk"
         }
       },
       "linkKey": "2bTKd9bZBWSqmK8U85Bz_6rnhJY3wXIzhCaZGNo-MWWo",
@@ -200,11 +201,96 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
         }
       },
       "linkKey": "2yatsgk1ZTkYqP5f0NLvC_dyei35M5wTmJMqGlPdBdVg",
       "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "another manifest under the item key",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "itemRecord": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "item",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "teamKeyVersion": 1,
+        "createdBy": "alice",
+        "createdAt": 1700000600,
+        "wrappedManifest": {
+          "nonce": "4lLyzVvAGWf9DRtgbz90IjZgg0-NzDcn",
+          "ciphertext": "rLdIfjfJj-bGYuTuHfWr1XMc_iq9L5DvIkrrDQglUyHRXWiJLt913djdDiIUWNTu1b4-58y9fn_HieakEpdmpZZLJkryJy45"
+        },
+        "wrappedItemKey": {
+          "nonce": "vcy2I1Gdr7qaSDvEy-c7CA6AtO1gvUSC",
+          "ciphertext": "iktihmDcjQPUMO5w5OFCv1Ch0Ghp6tGxdGE2ZJ41hsk9-qmPiQI3-qcPhmutxyG_"
+        }
+      },
+      "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "share that binds no manifest",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "pKyLGqBU6IT4_UpN3uwVUifJzJhuhgNu",
+          "ciphertext": "--Zrehwj6UAaBPCsvxkoZyJIQ1oQAbBYeeyK5JBOazOiviCaj21r3xT_QxWiJCkf"
+        }
+      },
+      "error": "DECRYPTION_FAILED"
+    },
+    {
+      "name": "item record of another item",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "itemRecord": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "item",
+        "teamId": "team-1",
+        "itemId": "item-2",
+        "teamKeyVersion": 1,
+        "createdBy": "alice",
+        "createdAt": 1700000600,
+        "wrappedManifest": {
+          "nonce": "Yrk6Rwx1YNsjPnpzRJlVW4GIoj3_OKGp",
+          "ciphertext": "DAbAFczHQAhl3our6yODvj9Jc6FX3O9iQaNzl0BnnX7PV_NUqyjS3kijeSsVCQJMojJrpmOKVm0n4Yorc3Rp8-UejCFJwbOO"
+        },
+        "wrappedItemKey": {
+          "nonce": "vcy2I1Gdr7qaSDvEy-c7CA6AtO1gvUSC",
+          "ciphertext": "iktihmDcjQPUMO5w5OFCv1Ch0Ghp6tGxdGE2ZJ41hsk9-qmPiQI3-qcPhmutxyG_"
+        }
+      },
+      "error": "TRUST_FAILURE",
+      "reason": "context_mismatch"
     },
     {
       "name": "wrapped key of 31 bytes",
@@ -217,7 +303,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "rspLy7ulJism0Kq85dBj8vi82mff0adT",
-          "ciphertext": "WpOBKZggl9wO7eFhYIxUBDSUQ47Q1TjHVQAsSfbTagpn4eevfQC36NtGg13XTE8"
+          "ciphertext": "WpOBKZggl9wO7eFhYIxUBDSUQ47Q1TjHVQAsSfbTalrlyCIlBhl8d0FIosCpAPg"
         }
       },
       "error": "DECRYPTION_FAILED"
@@ -233,10 +319,103 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "9zHhSCaFi0o7Ghv4c_2tvyQ1jak4qP6Y",
-          "ciphertext": "iPm32qYK2ugsXxDT2QnHsWA-9FbWEz_JlVmccppMMIF0OPBITC-L1TFQDrw_Vuug4A"
+          "ciphertext": "iPm32qYK2ugsXxDT2QnHsWA-9FbWEz_JlVmccppMMIF0ZFk8-Age83PLTDknopGdzw"
         }
       },
       "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "nonce of 23 bytes",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "58iYs9GrH5zqU__d540j8NLrlwbROJY",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "missing field",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1"
+      },
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "unknown field",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        },
+        "createdAt": 1700000600
+      },
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "record of another type",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "item",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "unknown record version",
+      "record": {
+        "v": 2,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "error": "UNSUPPORTED_VERSION"
+    },
+    {
+      "name": "unknown suite",
+      "record": {
+        "v": 1,
+        "suite": "cc0",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "error": "UNSUPPORTED_VERSION"
     },
     {
       "name": "item key given as a share secret",
@@ -249,7 +428,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
         }
       },
       "linkKey": "1tMTekzfPSbWji_PbG1UaGIi9xlAlW_Q9QWnhm3dHbGY",
@@ -266,7 +445,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
         }
       },
       "linkKey": "3WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajc",
@@ -283,7 +462,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
         }
       },
       "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rag",
@@ -300,10 +479,44 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
         }
       },
       "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_RajcA",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "secret with its unused last bits set",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajd",
+      "error": "MALFORMED_RECORD"
+    },
+    {
+      "name": "secret in the standard base64 alphabet",
+      "record": {
+        "v": 1,
+        "suite": "cc1",
+        "type": "share",
+        "teamId": "team-1",
+        "itemId": "item-1",
+        "shareId": "share-1",
+        "wrappedItemKey": {
+          "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
+        }
+      },
+      "linkKey": "2+Wk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajc",
       "error": "MALFORMED_RECORD"
     },
     {
@@ -317,7 +530,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
         }
       },
       "linkKey": "2WWk2MtBz2OpqyO5NJywk15NbdCusm02mTU8ywQ_Rajc=",
@@ -334,7 +547,7 @@
         "shareId": "share-1",
         "wrappedItemKey": {
           "nonce": "y_MijdiCcDFH1_LmK__SfvQhxE2NJxUi",
-          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-VPa8erDchGjluaupGMjdyG"
+          "ciphertext": "YCG29cjLpY4USjbNHigeGCyz7j2Suvf0eOg-spaNP-Xsv-bsq7TE-ny21LxeJ0gz"
         }
       },
       "linkKey": "",

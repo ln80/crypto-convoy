@@ -515,11 +515,13 @@ One link share of an item: the item key, wrapped under a secret that only this s
 
 Protection:
 - `shareSecret` = keyed BLAKE2b-256(key = `teamKey_n`, message = `enc(string label("share-secret"), teamId, itemId, shareId)`), where n is the `teamKeyVersion` of the item's `item` record (§4.7).
-- `wrappedItemKey = wrap(shareSecret, "share-item-key", teamId, itemId, shareId, itemKey)`.
+- `wrappedItemKey = wrap(shareSecret, "share-item-key", teamId, itemId, shareId, bytes manifestHash, itemKey)`, where `manifestHash` = BLAKE2b-256(`wrappedManifest.nonce ‖ wrappedManifest.ciphertext`) of the item's `item` record, as in §4.7, computed with that record's `suite`.
+
+The hash ties the share to the item's content: every link of the item gives its holder the item key, and without it, one of them with whoever serves the records could give another link's holder a new manifest (review 092 B). An `item` record is write-once, so a share never goes stale.
 
 The secret is derived, so a member gets the same link again without reading the stored record. The same `shareId` gives the same secret: using a revoked one again would bring its link back.
 
-Reader checks: `wrappedItemKey` opens with the expected context to exactly 32 bytes, else `DECRYPTION_FAILED`.
+Reader checks: `wrappedItemKey.ciphertext` is at most 32 + 16 bytes, else `MALFORMED_RECORD` (§8 step 2); it opens with the expected context, the hash of the `item` record received with it included, to exactly 32 bytes, else `DECRYPTION_FAILED`.
 
 ---
 
@@ -813,14 +815,14 @@ The integration stores the record with the share, and builds the link with `team
 **Open.** The recipient's client decodes the secret (§3.5; `takeLinkKey({ kind: "share" })` in a browser) and is given the `share` and `item` records by the integration.
 
 1. Check both records (§8 steps 1–3) against the ids it expects.
-2. Unwrap `wrappedItemKey` with the secret, then wipe the secret.
+2. Unwrap `wrappedItemKey` with the secret and the hash of the `item` record's `wrappedManifest` (§4.12), then wipe the secret.
 3. Unwrap `wrappedManifest` with the item key, and open parts on demand as in §7.2 step 3.
 
-The recipient can't check `createdBy` or the team key version. They get integrity of the content and manifest only, against the item key: another person who opened any link of the item, with whoever serves the records, can give them a new manifest and parts, which members would refuse (TH-23).
+The recipient can't check `createdBy` or the team key version. They get integrity of the content and manifest only, against the link's secret: another person who has the same link, with whoever serves the records, can give them a new manifest and parts, which members would refuse (TH-23). Someone who opened another link of the item can't: the share binds the manifest, though a streamed read of forged parts fails only at its end (§3.4).
 
 **Revoke.** The integration stops serving the share, then destroys its record (SP-27). It gives outsiders an item's record and parts only through a link that is still active, the older form included: someone who opened a share knows the item key, and can write an older link with it (review 089 D).
 
-**Older form (deprecated for new links).** `shareLinkKey(itemId)` returns `encodeLinkKey(itemKey)`: the item's own key, the same in every such link, so none can be told apart or ended by its key. It stays available, and `openSharedItem` reads these links for as long as the items exist (§10): decode the key, check the `item` record, then step 3 above.
+**Older form (deprecated for new links).** `shareLinkKey(itemId)` returns `encodeLinkKey(itemKey)`: the item's own key, the same in every such link, so none can be told apart or ended by its key. It stays available, and `openSharedItem` reads these links for as long as the items exist (§10): decode the key, check the `item` record, then step 3 above. Nothing binds the manifest to such a link: whoever opened any link of the item can, with whoever serves the records, give its holders a new one.
 
 A link sent by the integration's server exposes its key to that server, in either form (TH-23).
 
