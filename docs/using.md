@@ -168,7 +168,7 @@ Your `RecordStore` signals a refused write with `StoreConflictError`, and your `
 
 Put `shareLinkKey()` and `createInbox().linkKey` values in the URL **fragment**. To show an inbox's link again later, call `inboxLinkKey(inboxId)`: it checks the stored record, so your server can't choose the key (D-67). On the page that opens them, call `takeLinkKey()` first: it reads the fragment and removes it from the address bar and the current history entry (the browser's history may still keep the full address). For a page that must survive a reload, `takeLinkKey({ keep: true })` leaves a valid key in the address: the page's scripts can read it, the screen shows it, and a copied address carries it (D-22). Follow the share-link checklist in [scope.md](scope.md#what-the-integration-does).
 
-**Coming, not released yet (D-71): several links per item.** Each link gets its own secret, so you can list an item's links and revoke one while the others keep working:
+**Coming (D-71): several links per item.** Each link gets its own secret, so you can list an item's links and revoke one while the others keep working. 1.2.0 can open these links (`takeLinkKey({ kind: "share" })`, `openShare`); `shareItem`, which creates them, is not released yet. Update the page that opens links before anything creates one:
 
 ```ts
 const { linkKey, shareRecord } = await team.shareItem(itemId, shareId); // store shareRecord; call again to show the same link
