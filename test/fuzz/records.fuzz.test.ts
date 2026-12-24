@@ -6,7 +6,7 @@ import { fc, test } from "@fast-check/vitest";
 import { describe, expect } from "vitest";
 import { fromBase64url } from "../../src/encoding/base64url.js";
 import { Reader } from "../../src/encoding/canonical.js";
-import { decodeAnchor, decodeInvite, decodeLinkKey } from "../../src/encoding/link.js";
+import { decodeAnchor, decodeInvite, decodeLinkKey, decodeShareSecret } from "../../src/encoding/link.js";
 import { ConvoyError } from "../../src/errors.js";
 import { decodeRequest, openTransfer } from "../../src/records/transfer.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
@@ -31,6 +31,9 @@ describe("SP-18: decoders", () => {
   });
   test.prop([text], RUNS)("link key", (value) => {
     onlyTypedErrors(() => decodeLinkKey(value));
+  });
+  test.prop([fc.oneof(text, fc.base64String().map((s) => "2" + s))], RUNS)("share secret", (value) => {
+    onlyTypedErrors(() => decodeShareSecret(value));
   });
   test.prop([text], RUNS)("anchor", (value) => {
     onlyTypedErrors(() => decodeAnchor(value));

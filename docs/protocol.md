@@ -1074,7 +1074,7 @@ Frozen JSON files under `test/vectors/`, each with inputs (including fixed rando
 | `item.v1.json` | `item` record, manifest, parts bound by index (D-26); parts swapped, moved to another item, dropped |
 | `link.v1.json` | Link values: item keys, inbox public keys and anchors, with their version prefix; refused prefixes, lengths and low-order keys |
 | `invite.v1.json` | Invites (D-68): seed, invite key pair, ticket and invite value, and refused values (prefix, version, sizes, trailing bytes, an anchor or a key given as an invite); member keys records with an invite proof, and proofs that don't verify: no field, copied onto another account's keys, a ticket by a member who isn't an owner, a ticket of another key |
-| `share.v1.json` | Shares (D-71; added with their readers): the derived secret, the record and the link value; refused cases: another team, item or share, a `"1"` value given as a share secret and the reverse, wrong lengths |
+| `share.v1.json` | Shares (D-71): the derived secret, the record and the link value; refused cases: another team, item or share, a `"1"` value given as a share secret and the reverse, wrong lengths |
 | `submission.v1.json` | Envelope and parts bound by index; envelope moved to another inbox or id |
 | `transfer.v1.json` | Team key transfer requests and transfers (§3.8), each entry with its anchor floor (D-66): open, wrong receiver, other account or team, refused prefixes and low-order requests |
 | `part-ref.v1.json` | Part reference key derivation and references (§3.9), for an item key and a submission content key |

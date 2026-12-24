@@ -131,11 +131,11 @@ Limits:
 
 Assumptions: AS-01. The integration destroys the record, gives outsiders the item only through an active link, and never reuses a `shareId`.
 
-Status: deferred until D-71 is implemented. Not claimed by released versions.
+Status: deferred until members can create shares (D-71, plan 048 step 4). Not claimed by released versions.
 
 Verification:
-- `test/security/share-links.test.ts` (to be written with the implementation): two shares of one item, one destroyed; its link with every other record; records swapped between shares, items and teams; the server's view holds no share secret.
-- `test/vectors/share.v1.json`.
+- `test/security/share-links.test.ts`: two shares of one item, one destroyed; its link with every other record; records swapped between shares, items and teams; the limits on someone who opened a share and on a reused id. With `shareItem`: the server's view holds no share secret.
+- `test/vectors/share.v1.json`, replayed by `test/compatibility/share.vectors.test.ts`.
 
 Related threats: TH-23.
 

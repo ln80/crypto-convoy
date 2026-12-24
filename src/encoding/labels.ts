@@ -26,6 +26,8 @@ export const LABELS = [
   "submission",
   "submission-part",
   "part-ref",
+  "share-secret",
+  "share-item-key",
   "team-keys-transfer",
   "local-device-key",
   "local-account-version",

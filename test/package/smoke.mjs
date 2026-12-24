@@ -3,6 +3,7 @@
 import { createLinkClient, createTeamKeyReceiver, createVault } from "@ln80/crypto-convoy";
 import { FakeOprfServer, MemoryLocalKeyStore, MemoryRecordStore } from "@ln80/crypto-convoy/testing";
 import { takeLinkKey } from "@ln80/crypto-convoy/browser";
+import { readFileSync } from "node:fs";
 
 const server = new MemoryRecordStore();
 const keys = new MemoryLocalKeyStore();
@@ -25,4 +26,9 @@ const fromPage = await (await page.openItem("i")).part(0, ciphertext);
 if (new TextDecoder().decode(await shared.part(0, ciphertext)) !== "ok" || new TextDecoder().decode(fromPage) !== "ok" || typeof takeLinkKey !== "function") {
   throw new Error("package smoke test failed");
 }
+// A share of the frozen vectors, opened by the built package (D-71).
+const v = JSON.parse(readFileSync(new URL("../vectors/share.v1.json", import.meta.url), "utf8"));
+const secret = takeLinkKey({ kind: "share", location: { hash: `#${v.linkKey}`, href: `https://app.example/s#${v.linkKey}` }, history: { state: null, replaceState() {} } });
+const fromShare = await client.openShare(secret, v.teamId, v.itemId, v.shareId, v.record, v.itemRecord).part(0, new Uint8Array(Buffer.from(v.part.ciphertext, "hex")));
+if (Buffer.from(fromShare).toString("hex") !== v.part.plaintext) throw new Error("package smoke test failed: share");
 console.log("package smoke test passed");

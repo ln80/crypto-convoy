@@ -1,5 +1,5 @@
 // Reading a link value from the URL fragment and removing it at once (§3.5, D-22).
-import { decodeLinkKey } from "../encoding/link.js";
+import { decodeLinkKey, decodeShareSecret } from "../encoding/link.js";
 
 export interface TakeLinkKeyOptions {
   /** Defaults to `window.location`. */
@@ -12,13 +12,18 @@ export interface TakeLinkKeyOptions {
    * An invalid value is removed either way.
    */
   readonly keep?: boolean;
+  /**
+   * `"share"` on the page that opens shares (D-71): takes a share's secret, and only that. Without
+   * it, a share's secret is refused, like any unknown value.
+   */
+  readonly kind?: "share";
 }
 
 /**
  * Takes a key (an item key or an inbox public key) from the fragment and removes the fragment
  * from the address bar and the current history entry (the browser's own history may keep the full
  * address, §3.5), even when the value is invalid; with `keep`, a valid key stays. Returns it for
- * `openSharedItem` or `submitToInbox`. Never for an anchor or an invite, which aren't keys and are
+ * `openSharedItem` or `beginSubmission`, or for `openShare` with `kind: "share"`. Never for an anchor or an invite, which aren't keys and are
  * refused (§3.5): read those from your own fragment format.
  * Throws `MALFORMED_RECORD` or `UNSUPPORTED_VERSION`; returns `null` when there is no fragment.
  */
@@ -30,7 +35,8 @@ export function takeLinkKey(options: TakeLinkKeyOptions = {}): string | null {
   const clear = () => history.replaceState(history.state, "", location.href.split("#")[0]);
   if (!options.keep) clear();
   try {
-    decodeLinkKey(value);
+    if (options.kind === "share") decodeShareSecret(value);
+    else decodeLinkKey(value);
   } catch (error) {
     if (options.keep) clear();
     throw error;
