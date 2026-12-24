@@ -355,6 +355,16 @@ Freeze candidate when two reviews in a row, in different modes, at least one `ad
 | 087-E | Test gap | — | Fixed | A different record listed at a held version (plan 046) |
 | 087-F | Simplification | — | Fixed | `teamKeyStates` judges each team once |
 | 087-G | Simplification | — | Fixed | `namesVersion` beside `rawField` |
+| 089-A | Simplification | — | Fixed | Plan 048 (proposal): the share secret is derived from the team key, not stored |
+| 089-B | Simplification | — | Fixed | Plan 048 (proposal): the share record is stored by the integration, not in the key store |
+| 089-C | Overclaim | Medium | Fixed | Plan 048 (proposal): a destroyed share stops its link alone, not someone who opened it |
+| 089-D | Missing threat | Medium | Fixed | Plan 048 (proposal): outsiders get an item only through an active link, older ones included |
+| 089-E | Overclaim | Low | Fixed | Plan 048 (proposal): the comparison with the item record is gone; the rest is TH-50 |
+| 089-F | Forgeable input | Low | Fixed | Plan 048 (proposal): the route chooses the call, not the link prefix |
+| 089-G | Spec gap | Low | Fixed | Plan 048 (proposal): a lost reply: `shareItem` writes nothing and can be repeated |
+| 089-H | Hardening | Low | Accepted | Plan 048 (proposal): a reused `shareId` revives its old link; to document as a duty with plan 048 |
+| 089-I | Overclaim | Low | Fixed | Plan 048 (proposal): shares don't separate recipients from each other (TH-23) |
+| 089-J | Spec gap | Low | Fixed | Plan 048 (proposal): a table of link prefixes; `"2"` is a share secret |
 
 ## Residuals
 
