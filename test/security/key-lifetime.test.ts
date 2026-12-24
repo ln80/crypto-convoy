@@ -341,6 +341,7 @@ describe("SP-01: no primitive runs on a key wiped during the call (plan 040)", (
         ],
         ["createInbox", (s) => s.createInbox(`i-${id++}`)],
         ["shareLinkKey", (s) => s.shareLinkKey("item-0")],
+        ["shareItem", (s) => s.shareItem("item-0", "share-0")],
         ["owner().rotate", (s) => s.owner().rotate({ keep: [] })],
         ["createInvite", (s) => s.owner().createInvite()],
         ["inviteAnchor", (s) => s.inviteAnchor()],

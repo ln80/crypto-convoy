@@ -1,15 +1,15 @@
 // The team session (§6, §9): one team's keys, never the account key (D-03, SP-02). Owner
 // operations live on `TeamOwner` (§6.5–§6.9), reached through `owner()`.
-import { encodeAnchor, type Anchor } from "../encoding/link.js";
+import { encodeAnchor, encodeLinkKey, encodeShareSecret, type Anchor } from "../encoding/link.js";
 import { ConvoyError, isConvoyError } from "../errors.js";
-import { callPort } from "../ports.js";
+import { callPort, type WireRecord } from "../ports.js";
 import { openPreviousKey, type TeamKeyVersion } from "../records/team-key-version.js";
 import { fetchInbox, openSubmissionRecord, storeInbox } from "../content/inbox.js";
 import { openInboxKey } from "../records/inbox.js";
 import { newItemDraft, openedItem, type ItemDraft } from "../content/items.js";
 import type { OpenedItem, OpenedSubmission } from "../content/opened.js";
-import { encodeLinkKey } from "../encoding/link.js";
 import { itemToJson, openItemKey, parseItem, sealItem, type Item } from "../records/item.js";
+import { createShare, shareSecret, shareToJson } from "../records/share.js";
 import { advanceAnchor } from "./anchors.js";
 import { chainFrom, loadChain } from "./load.js";
 import { extendChain, isOwner, type MemberChange, type OwnerChange, type VerifiedChain } from "./chain.js";
@@ -231,7 +231,42 @@ export class TeamSession {
     return openedItem(this.#ports, record, await this.#itemKey(record));
   }
 
-  /** The item key for a share link's fragment (§7.3). Whoever holds the link can read the item (TH-23). */
+  /**
+   * Creates a link share of an item, or shows its link again (§7.3, D-71): the same ids give the
+   * same `linkKey`, for the link's fragment. Store `shareRecord` with the share and serve it only
+   * while the share is active; destroy it to end this link alone. Writes nothing. Never use a
+   * `shareId` again: its old link would work again. Throws `NOT_GRANTED`, `DECRYPTION_FAILED`,
+   * `STORE_ERROR` (no item record), `TRUST_FAILURE`.
+   */
+  async shareItem(itemId: string, shareId: string): Promise<{ linkKey: string; shareRecord: WireRecord }> {
+    checkId(shareId);
+    const item = await this.#fetchItem(itemId);
+    const { suite } = this.#ports;
+    const ids = { teamId: this.teamId, itemId, shareId };
+    // No await while a key is held: everything is derived from one copy of the team key (review 090 D).
+    return this.#withTeamKey(
+      item.teamKeyVersion,
+      (teamKey) => {
+        const itemKey = openItemKey(item, teamKey);
+        let secret: Uint8Array | undefined;
+        try {
+          secret = shareSecret(suite, teamKey, ids);
+          return { linkKey: encodeShareSecret(secret), shareRecord: shareToJson(createShare(suite, ids, secret, itemKey, item)) };
+        } finally {
+          if (secret) suite.wipe(secret);
+          suite.wipe(itemKey);
+        }
+      },
+      true,
+    );
+  }
+
+  /**
+   * The item's own key, for a link's fragment (§7.3): the same in every such link, so none can be
+   * ended on its own. Whoever holds the link can read the item (TH-23). It stays available, and
+   * `openSharedItem` reads its links for as long as the items exist.
+   * @deprecated For new links, use `shareItem` (D-71).
+   */
   async shareLinkKey(itemId: string): Promise<string> {
     const key = await this.#itemKey(await this.#fetchItem(itemId));
     try {

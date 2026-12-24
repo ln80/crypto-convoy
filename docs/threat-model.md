@@ -80,7 +80,7 @@ Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membe
 | TH-20 | Injected script in the account vault | A9 | Accepted; remedy SP-09 + SP-11 + SP-12 |
 | TH-21 | Server swaps an inbox key | A2 | Mitigated when the link travels outside the server: SP-14; otherwise accepted |
 | TH-22 | Inbox sender reads other submissions | A10 | Mitigated: SP-14 |
-| TH-23 | Leaked share link | A10 | Accepted (the link is the capability); a destroyed share's link: SP-27 (deferred until D-71 is implemented) |
+| TH-23 | Leaked share link | A10 | Accepted (the link is the capability); a destroyed share's link: SP-27 |
 | TH-24 | Downgrade to an old version or weak algorithm | A2 | Mitigated: SP-17 |
 | TH-25 | Malformed records exploit the parser | A2, A5, A11 | Partly mitigated: SP-18; a team key version that fails its checks stops the chain, accepted |
 | TH-26 | Server delivers malicious code | A2 | Accepted (out of scope) |

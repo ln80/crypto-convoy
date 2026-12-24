@@ -197,8 +197,6 @@ Removed before release (D-66): a team's roots are the anchor floor in the member
 
 ### Share secret
 
-Readers are released in 1.2.0; members can't create shares yet (D-71).
-
 | Attribute | Value |
 | --- | --- |
 | Purpose | Wraps the item key for the holders of one link (§4.12). |
@@ -448,7 +446,7 @@ Every record private to the account is deleted: its unlock wraps and its wrapped
 1. A member starts a draft: the library generates an `itemKey`.
 2. Each part is encrypted under it as it is read, buffered or as a stream of chunks, and the integration stores the ciphertext where it wants (D-25, D-27).
 3. The member seals the draft with the item's id: the library wraps the `itemKey` under the current team key version, with the list of parts, and stores that key record. The record makes the parts openable.
-4. To share by link, the library derives the share's secret for the link fragment and returns the `share` record, which the integration stores (D-71; `shareItem` is not released yet). The recipient gets the `share` and `item` records from wherever the integration serves them, and opens that item's parts and nothing else.
+4. To share by link, the library derives the share's secret for the link fragment and returns the `share` record, which the integration stores (D-71). The recipient gets the `share` and `item` records from wherever the integration serves them, and opens that item's parts and nothing else.
 5. To end one link, the integration destroys its `share` record; the item's other links keep working. Links of the older form carry the `itemKey` itself: they end only by a server rule.
 
 ### Receiving a submission

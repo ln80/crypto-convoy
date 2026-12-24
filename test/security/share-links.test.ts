@@ -1,22 +1,22 @@
 /**
- * SP-27: A destroyed share's link opens nothing (deferred until members can create shares, D-71).
+ * SP-27: A destroyed share's link opens nothing (D-71).
  * SP-03: a share moved to another item, share or team fails to open.
  * SP-18: a failed open leaves no key behind.
- * Threats: TH-23. Shares are built from the records layer: `shareItem` comes in the next release.
+ * Threats: TH-23.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { wrap } from "../../src/blocks/wrap.js";
 import { string } from "../../src/encoding/canonical.js";
 import { b64 } from "../../src/encoding/json.js";
 import { decodeShareSecret, encodeLinkKey, encodeShareSecret } from "../../src/encoding/link.js";
-import { encryptItemPart, openItemKey, parseItem } from "../../src/records/item.js";
+import { encryptItemPart, parseItem } from "../../src/records/item.js";
 import { encodeManifest } from "../../src/records/manifest.js";
 import { createShare, openShareKey, shareSecret, shareToJson } from "../../src/records/share.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { sessionInternals, type TeamSession } from "../../src/team/session.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
 import { outsider } from "../support/link-client.js";
-import { team } from "../support/teams.js";
+import { keysHandle, team } from "../support/teams.js";
 
 const T = "team-1";
 const failed = expect.objectContaining({ code: "DECRYPTION_FAILED" });
@@ -24,13 +24,9 @@ const mismatch = expect.objectContaining({ code: "TRUST_FAILURE", reason: "conte
 
 afterEach(() => void vi.restoreAllMocks());
 
-/** What `shareItem` will do (§7.3), from the team key of the item's version. */
-async function share(session: TeamSession, itemRecord: unknown, itemId: string, shareId: string) {
-  const item = parseItem(itemRecord, { teamId: T, itemId });
-  const teamKey = await sessionInternals(session).teamKey(item.teamKeyVersion);
-  const ids = { teamId: T, itemId, shareId };
-  const secret = shareSecret(cc1, teamKey, ids);
-  return { link: encodeShareSecret(secret), record: shareToJson(createShare(cc1, ids, secret, openItemKey(item, teamKey), item)) };
+async function share(session: TeamSession, itemId: string, shareId: string) {
+  const { linkKey, shareRecord } = await session.shareItem(itemId, shareId);
+  return { link: linkKey, record: shareRecord };
 }
 
 async function shared() {
@@ -42,9 +38,9 @@ async function shared() {
   const item2 = await recordOf("item-2");
   return {
     ...t, content, item1, item2,
-    email: await share(t.aliceTeam, item1, "item-1", "email"),
-    embed: await share(t.aliceTeam, item1, "item-1", "embed"),
-    other: await share(t.aliceTeam, item2, "item-2", "email"),
+    email: await share(t.aliceTeam, "item-1", "email"),
+    embed: await share(t.aliceTeam, "item-1", "embed"),
+    other: await share(t.aliceTeam, "item-2", "email"),
     client: await outsider(),
   };
 }
@@ -80,7 +76,7 @@ describe("SP-27: each share is its own link", () => {
 
   it("showing a link again gives the same link, and either record opens with it", async () => {
     const { client, item1, email, members } = await shared();
-    const again = await share(await members.bob!.vault.openTeam(T), item1, "item-1", "email");
+    const again = await share(await members.bob!.vault.openTeam(T), "item-1", "email");
     expect(again.link).toBe(email.link);
     expect(again.record).not.toEqual(email.record);
     expect(client.openShare(email.link, T, "item-1", "email", again.record, item1).parts).toHaveLength(1);
@@ -93,7 +89,68 @@ describe("SP-27: each share is its own link", () => {
   });
 });
 
+describe("shareItem (§7.3)", () => {
+  it("writes nothing to the key store, and asks it for the item record only", async () => {
+    const { aliceTeam, members } = await shared();
+    const { store } = members.alice!;
+    const commit = vi.spyOn(store, "commit");
+    const get = vi.spyOn(store, "get");
+    await aliceTeam.shareItem("item-1", "new");
+    expect(commit).not.toHaveBeenCalled();
+    expect(get.mock.calls).toEqual([[{ type: "item", teamId: T, itemId: "item-1" }]]);
+  });
+
+  it("gives the same link after a rotation, to a member who joined since", async () => {
+    const { aliceTeam, w, client, item1, email } = await shared();
+    const carol = await w.account("carol");
+    await carol.vault.joinTeam(T);
+    await aliceTeam.owner().approve([await keysHandle(aliceTeam, "carol", 1)]);
+    const session = await carol.vault.openTeam(T);
+    expect(session.currentVersion).toBeGreaterThan((item1 as { teamKeyVersion: number }).teamKeyVersion);
+    const again = await share(session, "item-1", "email");
+    expect(again.link).toBe(email.link);
+    expect(client.openShare(email.link, T, "item-1", "email", again.record, item1).parts).toHaveLength(1);
+  });
+
+  it("needs the team key of the item's version", async () => {
+    const { aliceTeam, w } = await shared();
+    const carol = await w.account("carol");
+    await carol.vault.joinTeam(T);
+    await expect((await carol.vault.openTeam(T)).shareItem("item-1", "x")).rejects.toEqual(expect.objectContaining({ code: "NOT_GRANTED" }));
+    await expect(aliceTeam.shareItem("missing", "x")).rejects.toEqual(expect.objectContaining({ code: "STORE_ERROR" }));
+  });
+
+  it("refuses an item record the server swapped or changed", async () => {
+    const { aliceTeam, members, item1, item2 } = await shared();
+    const { store } = members.alice!;
+    store.replace({ type: "item", itemId: "item-1" }, item2 as Record<string, unknown>);
+    await expect(aliceTeam.shareItem("item-1", "x")).rejects.toEqual(mismatch);
+    store.reset().replace({ type: "item", itemId: "item-1" }, { ...(item1 as object), createdBy: "bob" });
+    await expect(aliceTeam.shareItem("item-1", "x")).rejects.toEqual(failed);
+  });
+
+  it("wipes every key it used", async () => {
+    const { aliceTeam } = await shared();
+    const hash = vi.spyOn(cc1, "keyedHash");
+    const unwrap = vi.spyOn(cc1, "aeadDecrypt");
+    await aliceTeam.shareItem("item-1", "x");
+    const [teamKey, secret, itemKey] = [hash.mock.calls[0]![0], hash.mock.results[0]!.value, unwrap.mock.results[0]!.value] as Uint8Array[];
+    for (const key of [teamKey, secret, itemKey]) expect(cc1.isZero(key!)).toBe(true);
+  });
+});
+
 describe("SP-27 Limits", () => {
+  it("removing the member who made a link doesn't end it, and they can still compute the item's share links", async () => {
+    const { aliceTeam, members, client, item1 } = await shared();
+    const bob = await members.bob!.vault.openTeam(T);
+    const made = await share(bob, "item-1", "by-bob");
+    const kept = await sessionInternals(bob).teamKey((item1 as { teamKeyVersion: number }).teamKeyVersion);
+    await aliceTeam.owner().remove(["bob"]);
+    expect(client.openShare(made.link, T, "item-1", "by-bob", made.record, item1).parts).toHaveLength(1);
+    const later = await share(aliceTeam, "item-1", "after-removal");
+    expect(encodeShareSecret(shareSecret(cc1, kept, { teamId: T, itemId: "item-1", shareId: "after-removal" }))).toBe(later.link);
+  });
+
   it("someone who opened a share knows the item key: a link of the older form opens the item without any share", async () => {
     const { client, item1, embed, content } = await shared();
     const unwrap = vi.spyOn(cc1, "aeadDecrypt");
@@ -106,7 +163,7 @@ describe("SP-27 Limits", () => {
 
   it("a share id used again brings its old link back", async () => {
     const { client, item1, email, aliceTeam } = await shared();
-    const reused = await share(aliceTeam, item1, "item-1", "email");
+    const reused = await share(aliceTeam, "item-1", "email");
     expect(client.openShare(email.link, T, "item-1", "email", reused.record, item1).parts).toHaveLength(1);
   });
 });

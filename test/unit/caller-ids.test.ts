@@ -9,7 +9,7 @@ const BAD = ["x".repeat(200), "a\0b", ""];
 const malformed = expect.objectContaining({ code: "MALFORMED_RECORD" });
 
 describe("readers check the ids they are given", () => {
-  it("openItem, shareLinkKey, inboxLinkKey, replaceInbox and openSubmission", async () => {
+  it("openItem, shareItem, shareLinkKey, inboxLinkKey, replaceInbox and openSubmission", async () => {
     const { aliceTeam, members } = await team();
     const store = members.alice!.store;
     const content = new ContentStore();
@@ -22,6 +22,7 @@ describe("readers check the ids they are given", () => {
       get.mockClear();
       await expect(aliceTeam.openItem(id)).rejects.toEqual(malformed);
       await expect(aliceTeam.shareLinkKey(id)).rejects.toEqual(malformed);
+      await expect(aliceTeam.shareItem(id, "share-1")).rejects.toEqual(malformed);
       await expect(aliceTeam.inboxLinkKey(id)).rejects.toEqual(malformed);
       await expect(aliceTeam.replaceInbox(id, "inbox-2")).rejects.toEqual(malformed);
       await expect(aliceTeam.openSubmission(id, "sub-1", {})).rejects.toEqual(malformed);
@@ -29,6 +30,9 @@ describe("readers check the ids they are given", () => {
       const asked = get.mock.calls.map(([key]) => key as { itemId?: string; inboxId?: string });
       expect(asked.filter((k) => k.itemId === id || k.inboxId === id)).toEqual([]);
     }
+    get.mockClear();
+    for (const id of BAD) await expect(aliceTeam.shareItem("item-1", id)).rejects.toEqual(malformed);
+    expect(get).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 

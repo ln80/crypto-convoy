@@ -1,5 +1,6 @@
 /**
  * Replay of share.v1.json (§3.5, §4.12, D-71).
+ * SP-27: each share has its own secret.
  * SP-03: moved or tampered shares fail. SP-17: a share secret and an item key are never taken for each other.
  */
 import { describe, expect, it } from "vitest";

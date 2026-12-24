@@ -132,12 +132,12 @@ The library produces content and takes it back; the integration stores and serve
 
 ### Share links
 
-> 1.2.0 opens these links with `openShare`; `shareItem`, which creates them, is not released yet (D-71). Update the page that opens links first. Until then, new links use `shareLinkKey`, which every later version keeps reading.
+> Creating these links takes 1.3.0, and opening them 1.2.0 (D-71). Update the page that opens links before anything creates one, and never roll it back below 1.2.0 afterwards.
 
 One item can have several links. Your product keeps a row per share: its `shareId`, the `share` record, and whatever helps people tell links apart, such as a name, who created it, when, and when it was last opened. Take the creation date from your server's clock; the record carries none. The library never lists shares.
 
-- **Create:** assign a new random `shareId`, call `team.shareItem(itemId, shareId)`, and store the `shareRecord` with the row. The link is shown to the member, never sent to your server (SP-01 Limit).
-- **Show again:** call `shareItem` with the same ids. It gives the same link; keep the record you have.
+- **Create:** assign a new random `shareId`, call `team.shareItem(itemId, shareId)`, and store the `shareRecord` with the row. Show the link only once the row is stored: without its record it opens nothing. The link is shown to the member, never sent to your server (SP-01 Limit).
+- **Show again:** while the share is active, call `shareItem` with the same ids. It gives the same link; keep the record you have. Never store a record for a revoked share.
 - **Open:** on the share's own route, after your checks (expiry, passcode, views), serve the `share` and `item` records and call `openShare`. The route decides which kind of link it accepts, never the link's prefix.
 - **Revoke:** stop serving the share, then destroy its record, and keep the row's `shareId` as used: the same id would bring the link back. The other links keep working. Tell members what it means: the link stops working, but someone who already opened it may have kept the content (SP-27).
 - **Older links** (`shareLinkKey`) carry the item's own key. Keep opening those already sent, but give outsiders an item's record and parts only through a link that is still active, these included: someone who opened a share can write an older link. Give each item's older link its own off switch, and leave it off for items that never had one.
