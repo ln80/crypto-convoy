@@ -21,7 +21,7 @@ What must stay confidential or intact:
 - **Member keys:** each member's private signing and encryption keys for a team.
 - **Account keys:** the account key and what protects it: the PIN, the recovery phrase, and device keys.
 - **Team trust state:** the chain of team key versions with their owner lists, and which member keys owners approved.
-- **Item keys:** each item's own key, including the copy carried by a share link.
+- **Item keys:** each item's own key, including the copy a share link carries or opens, and the secret of each share.
 - **Inbox private keys:** the keys that open outside submissions. An inbox keeps its key pair for life, so submissions to an inbox created before a member's removal are **not** confidential against that member if they later obtain the ciphertexts (TH-30).
 
 Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membership, item counts, sizes and timing.
@@ -80,7 +80,7 @@ Not protected (see [Non-goals](scope.md#non-goals)): metadata such as team membe
 | TH-20 | Injected script in the account vault | A9 | Accepted; remedy SP-09 + SP-11 + SP-12 |
 | TH-21 | Server swaps an inbox key | A2 | Mitigated when the link travels outside the server: SP-14; otherwise accepted |
 | TH-22 | Inbox sender reads other submissions | A10 | Mitigated: SP-14 |
-| TH-23 | Leaked share link | A10 | Accepted (the link is the capability) |
+| TH-23 | Leaked share link | A10 | Accepted (the link is the capability); a destroyed share's link: SP-27 (deferred until D-71 is implemented) |
 | TH-24 | Downgrade to an old version or weak algorithm | A2 | Mitigated: SP-17 |
 | TH-25 | Malformed records exploit the parser | A2, A5, A11 | Partly mitigated: SP-18; a team key version that fails its checks stops the chain, accepted |
 | TH-26 | Server delivers malicious code | A2 | Accepted (out of scope) |
@@ -530,7 +530,7 @@ Attack: builds an `item` record at a version they held, for an existing item id 
 
 Impact: every member opens the replaced or added item as genuine, after the attacker's removal too: forged content, attributed to anyone. A replaced inbox doesn't affect the links already sent, whose senders seal to the key in the link; a link a member shows again from the stored record (`inboxLinkKey`, D-67) gives the attacker what is submitted through it, for an inbox created after a removed member's removal too.
 
-Disposition: accepted in v1. Readers open an item or inbox at any version their chain holds, so only the server's write-once and current-version rules (§11) keep such a record out (SP-03 Limit, SP-14 Limit, D-67). Author signatures (D-09) wouldn't stop it, since the author was in that version's roster; it needs an order the server can't fake, such as key transparency or an owner-signed item index.
+Disposition: accepted in v1. A share made from a forged item shares the forged content (D-71). Readers open an item or inbox at any version their chain holds, so only the server's write-once and current-version rules (§11) keep such a record out (SP-03 Limit, SP-14 Limit, D-67). Author signatures (D-09) wouldn't stop it, since the author was in that version's roster; it needs an order the server can't fake, such as key transparency or an owner-signed item index.
 
 ### TH-16: Member reads everything in the team
 
@@ -615,6 +615,8 @@ Attack: opens the link.
 Impact: the shared item.
 
 Disposition: accepted (D-22): the link is the capability, for reading and, with whoever serves the record, for what other recipients of the link see: members refuse such a record when they open it through their team session (§7.3), not through a link client (review 057 D), and a streamed read only at the end of the part, after every chunk but the last (§3.4, SP-18), and expiry or one-time viewing are the integration's server-side controls. The library keeps the key out of what the server sees when the link carries it in the URL fragment under the share-link checklist ([scope.md](scope.md#what-the-integration-does)). The key does reach a server when the integration's own server sends the link (as in TH-21), or when an email security service rewrites links, fragment included. A page that keeps the key in its address (`takeLinkKey({ keep: true })`, D-22) also leaves it to the page's scripts, to whoever sees the screen, and to anyone the user sends the copied address to, for as long as the page is open: accepted, so that link pages survive a reload.
+
+With a share per link (D-71), a link that leaked opens nothing once its share is destroyed (SP-27). While the share is active, nothing changes. Someone who opened a link knows the item key: they may still open a leaked ciphertext, write a link of the older form, and, with whoever serves the records, show forged content to people using any other link of the item.
 
 ### TH-31: Anyone with an inbox link submits fake content
 

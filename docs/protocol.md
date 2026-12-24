@@ -39,7 +39,7 @@ How values are written down, so two implementations produce the same bytes.
 
 | Id | Chosen by | Form |
 | --- | --- | --- |
-| `accountId`, `teamId`, `itemId`, `inboxId`, `submissionId` | The integration | Opaque UTF-8 string, 1–128 bytes, no NUL. Unique in its scope (`itemId` and `inboxId` within a team, `submissionId` within an inbox). It may be assigned by the integration's server after the first part is encrypted: ids are bound when a draft is sealed (D-26). Writers check an id as readers do, before anything is built: an invalid one is `MALFORMED_RECORD` and writes nothing (review 049 E). |
+| `accountId`, `teamId`, `itemId`, `shareId`, `inboxId`, `submissionId` | The integration | Opaque UTF-8 string, 1–128 bytes, no NUL. Unique in its scope (`itemId` and `inboxId` within a team, `shareId` within an item, `submissionId` within an inbox). It may be assigned by the integration's server after the first part is encrypted: ids are bound when a draft is sealed (D-26). Writers check an id as readers do, before anything is built: an invalid one is `MALFORMED_RECORD` and writes nothing (review 049 E). |
 | `deviceId` | The library, at registration | 16 random bytes, base64url without padding. |
 | Part `index` | The library | Position of a part in its item or submission, from 0. |
 
@@ -93,6 +93,8 @@ Every `wrap`, `seal`, `sign`, `stream` and key derivation below encodes `string 
 | `submission` | Context inside a submission envelope |
 | `submission-part` | Associated data of a submission part's stream |
 | `part-ref` | Deriving the part reference key (§3.9) |
+| `share-secret` | Deriving a share's secret (§4.12) |
+| `share-item-key` | Wrapping an item key under a share's secret (§4.12) |
 | `team-keys-transfer` | Context inside a sealed team key transfer (§3.8) |
 | `local-device-key` | Browser adapter: associated data of a stored device key (§3.7) |
 | `local-account-version` | Browser adapter: associated data of the stored account key version (§3.7) |
@@ -109,7 +111,7 @@ Records are JSON objects. Every record has:
 
 Byte values are base64url **without** padding, everywhere: in records and in links. There is one encoding. Integers are JSON numbers (all fit in 53 bits). Item and submission parts are raw binary, not JSON.
 
-Values carried in links (an item key, an inbox public key, an anchor, an invite) use the same encoding, after a one-character version prefix (§3.5).
+Values carried in links (a share secret, an item key, an inbox public key, an anchor, an invite) use the same encoding, after a one-character version prefix (§3.5).
 
 Timestamps (`createdAt`) are Unix seconds from the writer's `Clock`. They are informative: authenticated where listed, so the server can't change them, but the writer chooses them freely. They are never used for a security decision, and an integration must not present them as a trusted time, for example as proof of when a submission was sent (TH-35).
 
@@ -226,24 +228,30 @@ The reader pulls chunks of 4 MiB + 17 bytes and fails with `DECRYPTION_FAILED` i
 - a non-final chunk is short;
 - any tag other than `MESSAGE` or `FINAL` appears.
 
-The **default API is buffered**: it returns the plaintext only after the `FINAL` chunk and every check of §8 have passed. It refuses with `MALFORMED_RECORD`, before downloading, any part whose `ciphertextSize` in the manifest exceeds `maxBufferedSize`, an integration setting, so a sender or member can't exhaust the reader's memory with an oversized part (TH-25). A **streaming API is opt-in**, for content too large to hold in memory: it delivers only authenticated chunks and ends with an error if the content is incomplete. A chunk is authenticated by the content key, which an item's share link carries: a link holder, with whoever serves the ciphertext, can feed every chunk but the last, and only the end of the stream checks the ciphertext hash the key record lists (TH-23). Consumers of the streaming API must discard what they received when it does, for example by writing to a temporary file and keeping it only on success (SP-18).
+The **default API is buffered**: it returns the plaintext only after the `FINAL` chunk and every check of §8 have passed. It refuses with `MALFORMED_RECORD`, before downloading, any part whose `ciphertextSize` in the manifest exceeds `maxBufferedSize`, an integration setting, so a sender or member can't exhaust the reader's memory with an oversized part (TH-25). A **streaming API is opt-in**, for content too large to hold in memory: it delivers only authenticated chunks and ends with an error if the content is incomplete. A chunk is authenticated by the content key, which whoever opens an item's share link learns: a link holder, with whoever serves the ciphertext, can feed every chunk but the last, and only the end of the stream checks the ciphertext hash the key record lists (TH-23). Consumers of the streaming API must discard what they received when it does, for example by writing to a temporary file and keeping it only on success (SP-18).
 
 The **ciphertext hash** of a stream is BLAKE2b-256 of its full output, header included.
 
 ### 3.5 Link values
 
-Every value the library puts in a link starts with a one-character **format version**, `1` in v1, so a later format (for example a post-quantum inbox key) can never be confused with this one. Readers refuse any other prefix with `UNSUPPORTED_VERSION` (SP-17).
+Every value the library puts in a link starts with a one-character **prefix** naming its format, so a later format can never be confused with an earlier one. Each reader accepts one prefix and refuses any other with `UNSUPPORTED_VERSION` (SP-17). A prefix is never given a second meaning:
 
-- `encodeLinkKey(32 bytes)` = `"1"` followed by the key in base64url without padding (44 characters). Used for item keys (§7.3) and inbox public keys (§7.4).
+| Prefix | Values |
+| --- | --- |
+| `1` | Item keys, inbox public keys, anchors, invites, transfer requests and transfers (§3.8) |
+| `2` | Share secrets (D-71) |
+
+- `encodeLinkKey(32 bytes)` = `"1"` followed by the key in base64url without padding (44 characters). Used for item keys (the older form of §7.3) and inbox public keys (§7.4).
 - `decodeLinkKey` accepts only `"1"` followed by input that decodes to exactly 32 bytes, and for an inbox public key, not a low-order point (§2); anything else is `MALFORMED_RECORD`.
+- `encodeShareSecret(32 bytes)` = `"2"` followed by the secret in base64url without padding (44 characters). `decodeShareSecret` accepts only `"2"` followed by input that decodes to exactly 32 bytes; anything else after the prefix is `MALFORMED_RECORD`.
 - `encodeAnchor(version, recordHash)` = `"1"` followed by `enc(u32 version, bytes recordHash)` in base64url without padding. An **anchor** lets a client start from a chain position it received outside the server: an owner's repair anchor (§6.8), or the one an invite carries. `decodeAnchor` accepts only `"1"` followed by exactly that encoding, with a 32-byte hash and a version ≥ 1.
 - `encodeInvite(version, recordHash, inviteSeed, ticketSignature)` = `"1"` followed by `enc(u32 version, bytes recordHash, bytes inviteSeed, bytes ticketSignature)` in base64url without padding (about 200 characters): an **invite** (§6.4, D-68), the current version's anchor, a 32-byte invite seed and the 64-byte signature of the invite's ticket. `ticketSignature = sign(ownerSigningKey, "invite-ticket", teamId, bytes invitePublicKey, optional<string> invitee)`, where the invite key pair is the Ed25519 key pair of the seed and `invitee` is the account the invite is for, when the owner names one (review 052 B); the invite value doesn't carry it: the joiner's own account is checked against it. `decodeInvite` accepts only `"1"` followed by exactly that encoding, with those lengths and a version ≥ 1. The seed is a secret: it lets its holder make an invite proof (TH-43).
 
-A reader is told which kind it reads. Anchors and invites have their own lengths, so neither is accepted as the other or as a key; item keys, inbox public keys and transfer requests (§3.8) share one layout, and only the caller tells them apart. Any other prefix is `UNSUPPORTED_VERSION`; anything else that doesn't decode is `MALFORMED_RECORD`.
+A reader is told which kind it reads. Anchors and invites have their own lengths, so neither is accepted as the other or as a key; item keys, inbox public keys and transfer requests (§3.8) share one layout, and only the caller tells them apart. The page's **route** decides which kind it reads, never the value's prefix: whoever writes the link would choose the path (review 089 F). Any other prefix is `UNSUPPORTED_VERSION`; anything else that doesn't decode is `MALFORMED_RECORD`.
 
 The integration places these values in the URL fragment (after `#`), which browsers don't send to servers. A server can still write a fragment: a redirect whose `Location` carries one replaces the link's. A link that must not depend on the server reaches the page that uses it without a redirect the server answers (TH-04, TH-21).
 
-In a browser, `takeLinkKey()` (from `@ln80/crypto-convoy/browser`) reads a key from the fragment (an item key or an inbox public key, never an anchor or an invite), decodes it, and removes it from the address bar and the current session-history entry (`history.replaceState`), so later scripts on the page don't read it there. With `{ keep: true }`, a valid key stays in the address so the page survives a reload; it then stays readable by the page's scripts, visible on screen, and part of any address the user copies, for as long as the page is open (D-22). An invalid value is removed either way. The browser may already have recorded the full address, fragment included, in its history, where history sync and extensions can read it (D-22, review 057 D). The integration reads anchors and invites from its own fragment format, and clears them the same way.
+In a browser, `takeLinkKey()` (from `@ln80/crypto-convoy/browser`) reads a key from the fragment (an item key or an inbox public key, never an anchor or an invite), decodes it, and removes it from the address bar and the current session-history entry (`history.replaceState`), so later scripts on the page don't read it there. With `{ keep: true }`, a valid key stays in the address so the page survives a reload; it then stays readable by the page's scripts, visible on screen, and part of any address the user copies, for as long as the page is open (D-22). An invalid value is removed either way. `takeLinkKey({ kind: "share" })` reads a share secret instead, and only that; without `kind`, a share secret is refused and removed, as any unknown prefix. The browser may already have recorded the full address, fragment included, in its history, where history sync and extensions can read it (D-22, review 057 D). The integration reads anchors and invites from its own fragment format, and clears them the same way.
 
 ### 3.6 Random values
 
@@ -300,6 +308,7 @@ Each record lists its fields, how it is protected, and what a reader checks. Key
 | `team-key-version` | An owner | Team members | Owner signature, hash chain, `wrap` link, `seal` per roster entry | Write-once; current + 1 |
 | `item` | A member | Members, link holders | `wrap` under the team key and the item key | Write-once; current version only |
 | Item part (content) | A member | Members, link holders | `stream` under the item key | Stored by the integration (D-25) |
+| `share` (content) | A member | Link holders | `wrap` under the share's secret | Stored by the integration (D-25, D-71) |
 | `inbox` | A member | Members | `wrap` under the team key | Write-once; current version only |
 | `submission` and its parts (content) | An outside sender | Members | `seal` to the inbox key, `stream` | Stored by the integration (D-25) |
 
@@ -491,6 +500,26 @@ Reader checks: the envelope opens with the expected context; the manifest rules 
 ### 4.11 `invite`
 
 Removed before release (D-32, superseded by D-68): an invite is a link value (§3.5) and its proof a field of the joiner's `member-keys` record (§4.2); there is no invite record. The section number is kept so references stay stable.
+
+### 4.12 `share`
+
+> Not released yet: readers ship first, then writers (§10, D-71).
+
+One link share of an item: the item key, wrapped under a secret that only this share's link carries. It isn't a key record: the library returns it, and the integration stores it and serves it to the link's holders (D-25).
+
+| Field | Type |
+| --- | --- |
+| `teamId`, `itemId` | string |
+| `shareId` | string, chosen by the integration (§1), unique within the item and **never used again** |
+| `wrappedItemKey` | `wrap` output |
+
+Protection:
+- `shareSecret` = keyed BLAKE2b-256(key = `teamKey_n`, message = `enc(string label("share-secret"), teamId, itemId, shareId)`), where n is the `teamKeyVersion` of the item's `item` record (§4.7).
+- `wrappedItemKey = wrap(shareSecret, "share-item-key", teamId, itemId, shareId, itemKey)`.
+
+The secret is derived, so a member gets the same link again without reading the stored record. The same `shareId` gives the same secret: using a revoked one again would bring its link back.
+
+Reader checks: `wrappedItemKey` opens with the expected context to exactly 32 bytes, else `DECRYPTION_FAILED`.
 
 ---
 
@@ -746,7 +775,7 @@ Rules (SP-22):
 
 ## 7. Content operations
 
-What a team session (and, for links and inboxes, an outside client) does with content. The application passes plaintext and `meta` and gets ciphertext to store; it passes ciphertext and gets plaintext and `meta` back. It never sees `itemKey`, `contentKey` or a team key (D-15). Where parts and submissions are stored is the integration's choice (D-25); the key records `item` and `inbox` go to the key store.
+What a team session (and, for links and inboxes, an outside client) does with content. The application passes plaintext and `meta` and gets ciphertext to store; it passes ciphertext and gets plaintext and `meta` back. It never sees `itemKey`, `contentKey` or a team key (D-15). Where parts and submissions are stored is the integration's choice (D-25); the key records `item` and `inbox` go to the key store. A `share` record is stored like content (§4.12).
 
 ### 7.1 Creating an item
 
@@ -771,8 +800,29 @@ A ciphertext that doesn't match its manifest entry, or a part the integration ca
 
 ### 7.3 Sharing an item by link
 
-- **Create:** a member opens the item key (§7.2 steps 1–2) and gets `encodeLinkKey(itemKey)`. The integration builds the link with `teamId` and `itemId` in the path and the key in the fragment, and handles it with the share-link checklist ([scope.md](scope.md#what-the-integration-does), D-22). A link sent by the integration's server exposes the key to that server (TH-23).
-- **Open:** the recipient's client decodes the key (§3.5; `takeLinkKey()` in a browser) and is given the `item` record by the integration, from whatever route it serves it (the key store, or its own content API). It checks the record (§8 steps 1–3), unwraps `wrappedManifest` with the key, and opens parts on demand as in §7.2 step 3. The recipient can't check `createdBy` or the team key version; they get integrity of the content and manifest only, against the item key: another holder of the link, with whoever serves the record, can give them a new manifest and parts, which members would refuse (TH-23).
+Each link is a **share** with its own secret (D-71), so an item can have several links, each turned off on its own. Not released yet (§4.12): until then, links use the older form below.
+
+**Create, or show again.** `shareItem(itemId, shareId)`:
+
+1. Fetch and check the `item` record (§8), open `teamKey_n` and unwrap `itemKey`, as in §7.2 steps 1–2. Like any read, it needs the team key of the record's version, not the access state `ready` (§9); without it, `NOT_GRANTED`.
+2. Derive `shareSecret` and build the `share` record (§4.12), then wipe the keys.
+3. Return `encodeShareSecret(shareSecret)` (§3.5) and the record. Nothing is written to the key store.
+
+The integration stores the record with the share, and builds the link with `teamId`, `itemId` and `shareId` reachable from its path and the secret in the fragment, handled with the share-link checklist ([scope.md](scope.md#what-the-integration-does), D-22). A second call for the same `shareId` gives the same link and an equivalent record, so a call whose result was lost is simply repeated.
+
+**Open.** The recipient's client decodes the secret (§3.5; `takeLinkKey({ kind: "share" })` in a browser) and is given the `share` and `item` records by the integration.
+
+1. Check both records (§8 steps 1–3) against the ids it expects.
+2. Unwrap `wrappedItemKey` with the secret, then wipe the secret.
+3. Unwrap `wrappedManifest` with the item key, and open parts on demand as in §7.2 step 3.
+
+The recipient can't check `createdBy` or the team key version. They get integrity of the content and manifest only, against the item key: another person who opened any link of the item, with whoever serves the records, can give them a new manifest and parts, which members would refuse (TH-23).
+
+**Revoke.** The integration stops serving the share, then destroys its record (SP-27). It gives outsiders an item's record and parts only through a link that is still active, the older form included: someone who opened a share knows the item key, and can write an older link with it (review 089 D).
+
+**Older form (deprecated for new links).** `shareLinkKey(itemId)` returns `encodeLinkKey(itemKey)`: the item's own key, the same in every such link, so none can be told apart or ended by its key. It stays available, and `openSharedItem` reads these links for as long as the items exist (§10): decode the key, check the `item` record, then step 3 above.
+
+A link sent by the integration's server exposes its key to that server, in either form (TH-23).
 
 ### 7.4 Creating an inbox
 
@@ -809,7 +859,7 @@ Every record is checked in this order. The first failure stops processing (fail 
 
 1. **Shape:** a JSON object whose `v` is an integer, `suite` a string and `type` the expected record type. Else `MALFORMED_RECORD`.
 2. **Version and suite:** `v` and `suite` are in the supported list. Else `UNSUPPORTED_VERSION` (SP-17). The rest of the shape depends on `v`, so it is checked next: the required fields and types for that version; byte fields decode as base64url without padding, to the right length; integers, lists and ids within the bounds of §2; nothing unknown. Else `MALFORMED_RECORD`.
-3. **Context:** the ids in the record equal the ids the caller asked for (team, item, inbox, account). Else `TRUST_FAILURE` (reason `context_mismatch`).
+3. **Context:** the ids in the record equal the ids the caller asked for (team, item, share, inbox, account). Else `TRUST_FAILURE` (reason `context_mismatch`).
 4. **Signature and trust:** signatures, the owner rule, chain continuity and anchors. Else `TRUST_FAILURE`.
 5. **Decryption:** `unwrap`, `open` and `stream` with the expected context. Else `DECRYPTION_FAILED`.
 6. **Post-checks:** recomputed public keys match, sizes and hashes match the manifest. Else `TRUST_FAILURE` (reason `key_mismatch`) or `DECRYPTION_FAILED`.
@@ -888,6 +938,8 @@ The [server contract](scope.md#server-contract) applied to each key record. Cont
 
 **Content, stored by the integration.** Item parts (team, item, index), submission records and their parts (team, inbox, submission, index) are checked by readers against their key record or envelope, wherever they are stored. Recommended, not relied on: keep them write-once, and don't present an item until its `item` record is stored. Parts of a draft never sealed (§7.1) open with no key and can be deleted.
 
+**Shares** (§4.12) are stored by the integration too. It serves a `share` record only while that share is active, destroys it on revocation or with its item, and never uses a `shareId` again (D-71).
+
 ---
 
 ## 12. API shape (informative)
@@ -963,7 +1015,8 @@ draft.seal(itemId)                        // stores the item record; retried onc
 team.openItem(itemId)                     → opened: parts' meta and sizes
 opened.part(index, source)                → plaintext     // source: bytes, chunks, or a fetcher
 opened.partStream(index, source)          → authenticated chunks
-team.shareLinkKey(itemId)                 → string
+team.shareItem(itemId, shareId)           → { linkKey, shareRecord }   // creates a share, or shows its link again (§7.3, D-71; not released yet)
+team.shareLinkKey(itemId)                 → string        // deprecated for new links: the item's own key (§7.3)
 team.createInbox(inboxId)                 → { linkKey }   // retried once if the version moved (§7.4)
 team.inboxLinkKey(inboxId)                → string        // the stored record's, checked (§7.4, D-67)
 team.replaceInbox(inboxId, newInboxId)    → { linkKey }
@@ -971,7 +1024,8 @@ team.openSubmission(inboxId, submissionId, submission) → opened: createdAt, pa
 
 // Outside the team: no account and no store. teamId and itemId/inboxId come from the
 // link's path, linkKey from its fragment (takeLinkKey() in a browser).
-linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord) → opened
+linkClient.openShare(linkKey, teamId, itemId, shareId, shareRecord, itemRecord) → opened   // §7.3, D-71; not released yet
+linkClient.openSharedItem(linkKey, teamId, itemId, itemRecord) → opened   // links of the older form, always readable
 linkClient.beginSubmission(linkKey, teamId, inboxId) → draft  // seal(submissionId) → submission record
 ```
 
@@ -1020,6 +1074,7 @@ Frozen JSON files under `test/vectors/`, each with inputs (including fixed rando
 | `item.v1.json` | `item` record, manifest, parts bound by index (D-26); parts swapped, moved to another item, dropped |
 | `link.v1.json` | Link values: item keys, inbox public keys and anchors, with their version prefix; refused prefixes, lengths and low-order keys |
 | `invite.v1.json` | Invites (D-68): seed, invite key pair, ticket and invite value, and refused values (prefix, version, sizes, trailing bytes, an anchor or a key given as an invite); member keys records with an invite proof, and proofs that don't verify: no field, copied onto another account's keys, a ticket by a member who isn't an owner, a ticket of another key |
+| `share.v1.json` | Shares (D-71; added with their readers): the derived secret, the record and the link value; refused cases: another team, item or share, a `"1"` value given as a share secret and the reverse, wrong lengths |
 | `submission.v1.json` | Envelope and parts bound by index; envelope moved to another inbox or id |
 | `transfer.v1.json` | Team key transfer requests and transfers (§3.8), each entry with its anchor floor (D-66): open, wrong receiver, other account or team, refused prefixes and low-order requests |
 | `part-ref.v1.json` | Part reference key derivation and references (§3.9), for an item key and a submission content key |

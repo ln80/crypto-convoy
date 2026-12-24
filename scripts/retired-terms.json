@@ -401,6 +401,12 @@
       "decision": "review 076 C",
       "use": "if secureAccount throws, lock, unlock again and run it again",
       "allow": {}
+    },
+    {
+      "pattern": "item key never leaves the team",
+      "decision": "D-71",
+      "use": "the item key never travels in a share's link; whoever opens the link learns it",
+      "allow": {}
     }
   ]
 }
