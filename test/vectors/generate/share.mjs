@@ -8,10 +8,6 @@ const context = ({ teamId, itemId, shareId }) => [["string", teamId], ["string",
 
 const secretOf = (key, c) => sodium.crypto_generichash(32, encode([label("share-secret"), ...context(c)]), key);
 const linkOf = (secret) => "2" + b64u(secret);
-const shareOf = (secret, c, nonce, plaintext = itemKey) => ({
-  v: 1, suite: "cc1", type: "share", ...c,
-  wrappedItemKey: wrappedJson(wrapWith(secret, fixed(nonce, 24), "share-item-key", context(c), plaintext)),
-});
 
 // The item the share opens, with one part.
 const { state, header } = sodium.crypto_secretstream_xchacha20poly1305_init_push(itemKey);
@@ -22,9 +18,14 @@ const part = new Uint8Array(Buffer.concat([header, sodium.crypto_secretstream_xc
 const manifest = encode([listOf([[["u32", 0], ["u64", part.length], ["bytes", hex(blake(part))], ["bytes", ""]]])]);
 const itemIds = [["string", ids.teamId], ["string", ids.itemId]];
 const wrappedManifest = wrapWith(itemKey, fixed("share manifest nonce", 24), "item-manifest", itemIds, manifest);
+const manifestHash = wrappedHashOf(wrappedManifest);
+const shareOf = (secret, c, nonce, plaintext = itemKey, hash = manifestHash) => ({
+  v: 1, suite: "cc1", type: "share", ...c,
+  wrappedItemKey: wrappedJson(wrapWith(secret, fixed(nonce, 24), "share-item-key", [...context(c), ["bytes", hex(hash)]], plaintext)),
+});
 const createdAt = 1_700_000_600;
 const wrappedItemKey = wrapWith(teamKey, fixed("share item key nonce", 24), "item-key", [
-  ...itemIds, ["u32", 1], ["string", "alice"], ["u64", createdAt], ["bytes", hex(wrappedHashOf(wrappedManifest))],
+  ...itemIds, ["u32", 1], ["string", "alice"], ["u64", createdAt], ["bytes", hex(manifestHash)],
 ], itemKey);
 const itemRecord = {
   v: 1, suite: "cc1", type: "item", teamId: ids.teamId, itemId: ids.itemId, teamKeyVersion: 1, createdBy: "alice", createdAt,
@@ -34,6 +35,14 @@ const itemRecord = {
 const secret = secretOf(teamKey, ids);
 const linkKey = linkOf(secret);
 const record = shareOf(secret, ids, "share nonce");
+
+// What someone who opened another link can write with the item key: a new manifest and part (review 092 B).
+const forgedManifest = wrapWith(itemKey, fixed("share forged manifest nonce", 24), "item-manifest", itemIds, manifest);
+const { wrappedItemKey: _, ...withoutKey } = record;
+const shortNonce = { ...record.wrappedItemKey, nonce: b64u(fixed("share nonce", 23)) };
+// 32 bytes leave two unused bits in the last character: set, they would be a second encoding.
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const trailingBits = linkKey.slice(0, -1) + alphabet[alphabet.indexOf(linkKey.at(-1)) + 1];
 
 // The same item, another share; then the same ids moved to another item or team.
 const others = [
@@ -51,6 +60,7 @@ writeVectors("share.v1.json", {
   payload: hex(encode([label("share-secret"), ...context(ids)])),
   shareSecret: hex(secret),
   linkKey,
+  manifestHash: hex(manifestHash),
   nonce: hex(fixed("share nonce", 24)),
   record,
   itemRecord,
@@ -60,17 +70,28 @@ writeVectors("share.v1.json", {
     ...[["another team key version", fixed("share team key 2", 32), ids], ["ids beyond ASCII", teamKey, { teamId: "équipe", itemId: "élément/1", shareId: "共有" }]]
       .map(([name, key, c]) => ({ name, teamKey: hex(key), ...c, linkKey: linkOf(secretOf(key, c)) })),
   ],
-  // Opened with `linkKey` unless the case names its own; always with the ids above.
+  // Opened with `linkKey` and `itemRecord` unless the case names its own; always with the ids above.
   refused: [
     ...others.map(({ what, record: r }) => ({ name: `record of another ${what}`, record: r, error: "TRUST_FAILURE", reason: "context_mismatch" })),
     ...others.map(({ what, record: r, linkKey: link }) => ({ name: `record and link of another ${what}, under these ids`, record: { ...r, ...ids }, linkKey: link, error: "DECRYPTION_FAILED" })),
     { name: "link of another share", record, linkKey: others[0].linkKey, error: "DECRYPTION_FAILED" },
+    { name: "another manifest under the item key", record, itemRecord: { ...itemRecord, wrappedManifest: wrappedJson(forgedManifest) }, error: "DECRYPTION_FAILED" },
+    { name: "share that binds no manifest", record: { ...record, wrappedItemKey: wrappedJson(wrapWith(secret, fixed("unbound share nonce", 24), "share-item-key", context(ids), itemKey)) }, error: "DECRYPTION_FAILED" },
+    { name: "item record of another item", record, itemRecord: { ...itemRecord, itemId: "item-2" }, error: "TRUST_FAILURE", reason: "context_mismatch" },
     { name: "wrapped key of 31 bytes", record: shareOf(secret, ids, "short key nonce", itemKey.slice(0, 31)), error: "DECRYPTION_FAILED" },
     { name: "wrapped key of 33 bytes", record: shareOf(secret, ids, "long key nonce", new Uint8Array([...itemKey, 0])), error: "MALFORMED_RECORD" },
+    { name: "nonce of 23 bytes", record: { ...record, wrappedItemKey: shortNonce }, error: "MALFORMED_RECORD" },
+    { name: "missing field", record: withoutKey, error: "MALFORMED_RECORD" },
+    { name: "unknown field", record: { ...record, createdAt }, error: "MALFORMED_RECORD" },
+    { name: "record of another type", record: { ...record, type: "item" }, error: "MALFORMED_RECORD" },
+    { name: "unknown record version", record: { ...record, v: 2 }, error: "UNSUPPORTED_VERSION" },
+    { name: "unknown suite", record: { ...record, suite: "cc0" }, error: "UNSUPPORTED_VERSION" },
     { name: "item key given as a share secret", record, linkKey: "1" + b64u(itemKey), error: "UNSUPPORTED_VERSION" },
     { name: "unknown prefix", record, linkKey: "3" + b64u(secret), error: "UNSUPPORTED_VERSION" },
     { name: "secret of 31 bytes", record, linkKey: "2" + b64u(secret.slice(0, 31)), error: "MALFORMED_RECORD" },
     { name: "secret of 33 bytes", record, linkKey: "2" + b64u(new Uint8Array([...secret, 0])), error: "MALFORMED_RECORD" },
+    { name: "secret with its unused last bits set", record, linkKey: trailingBits, error: "MALFORMED_RECORD" },
+    { name: "secret in the standard base64 alphabet", record, linkKey: "2+" + linkKey.slice(2), error: "MALFORMED_RECORD" },
     { name: "padded secret", record, linkKey: linkKey + "=", error: "MALFORMED_RECORD" },
     { name: "empty link value", record, linkKey: "", error: "MALFORMED_RECORD" },
   ],

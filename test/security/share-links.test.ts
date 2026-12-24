@@ -5,9 +5,13 @@
  * Threats: TH-23. Shares are built from the records layer: `shareItem` comes in the next release.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { encodeLinkKey, encodeShareSecret } from "../../src/encoding/link.js";
-import { openItemKey, parseItem } from "../../src/records/item.js";
-import { createShare, shareSecret, shareToJson } from "../../src/records/share.js";
+import { wrap } from "../../src/blocks/wrap.js";
+import { string } from "../../src/encoding/canonical.js";
+import { b64 } from "../../src/encoding/json.js";
+import { decodeShareSecret, encodeLinkKey, encodeShareSecret } from "../../src/encoding/link.js";
+import { encryptItemPart, openItemKey, parseItem } from "../../src/records/item.js";
+import { encodeManifest } from "../../src/records/manifest.js";
+import { createShare, openShareKey, shareSecret, shareToJson } from "../../src/records/share.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { sessionInternals, type TeamSession } from "../../src/team/session.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
@@ -26,7 +30,7 @@ async function share(session: TeamSession, itemRecord: unknown, itemId: string, 
   const teamKey = await sessionInternals(session).teamKey(item.teamKeyVersion);
   const ids = { teamId: T, itemId, shareId };
   const secret = shareSecret(cc1, teamKey, ids);
-  return { link: encodeShareSecret(secret), record: shareToJson(createShare(cc1, ids, secret, openItemKey(item, teamKey))) };
+  return { link: encodeShareSecret(secret), record: shareToJson(createShare(cc1, ids, secret, openItemKey(item, teamKey), item)) };
 }
 
 async function shared() {
@@ -107,6 +111,31 @@ describe("SP-27 Limits", () => {
   });
 });
 
+describe("TH-23: someone who opened one link, with the server, forges the item for the others (review 092 B)", () => {
+  async function forged() {
+    const s = await shared();
+    const unwrap = vi.spyOn(cc1, "aeadDecrypt");
+    s.client.openShare(s.embed.link, T, "item-1", "embed", s.embed.record, s.item1);
+    const itemKey = (unwrap.mock.results[0]!.value as Uint8Array).slice();
+    const part = encryptItemPart(cc1, itemKey, 0, new TextEncoder().encode("forged"));
+    const manifest = encodeManifest([{ index: 0, ciphertextSize: part.ciphertext.length, ciphertextHash: part.hash, meta: new Uint8Array(0) }]);
+    const { nonce, ciphertext } = wrap(cc1, itemKey, "item-manifest", [string(T), string("item-1")], manifest);
+    const item = { ...(s.item1 as object), wrappedManifest: { nonce: b64(nonce), ciphertext: b64(ciphertext) } };
+    return { ...s, item, part: part.ciphertext };
+  }
+
+  it("another share's link refuses it", async () => {
+    const { client, item, email } = await forged();
+    expect(() => client.openShare(email.link, T, "item-1", "email", email.record, item)).toThrow(failed);
+  });
+
+  it("Limit: a link of the older form opens it", async () => {
+    const { client, item, part, aliceTeam } = await forged();
+    const opened = client.openSharedItem(await aliceTeam.shareLinkKey("item-1"), T, "item-1", item);
+    expect(read(await opened.part(0, part))).toBe("forged");
+  });
+});
+
 describe("SP-03: a share served for another one is refused", () => {
   it("another share, item or team is a context mismatch, before any decryption", async () => {
     const { client, item1, item2, email, embed, other } = await shared();
@@ -154,15 +183,32 @@ describe("SP-18: keys don't outlive the call", () => {
     expect(() => client.openShare(embed.link, T, "item-1", "email", email.record, item1)).toThrow(failed);
     expect(cc1.isZero(secretUsed())).toBe(true);
 
+    // A share made over an item whose manifest doesn't open under its key: the item key is unwrapped, then wiped.
+    const garbled = { ...(item2 as object), itemId: "item-1" };
+    const secret = decodeShareSecret(email.link);
+    const ids = { teamId: T, itemId: "item-1", shareId: "email" };
+    const over = shareToJson(createShare(cc1, ids, secret, cc1.randomBytes(32), parseItem(garbled, { teamId: T, itemId: "item-1" })));
     unwrap.mockClear();
-    expect(() => client.openShare(email.link, T, "item-1", "email", email.record, { ...(item2 as object), itemId: "item-1" })).toThrow(failed);
+    expect(() => client.openShare(email.link, T, "item-1", "email", over, garbled)).toThrow(failed);
+    expect(unwrap).toHaveBeenCalledTimes(2);
     expect(cc1.isZero(secretUsed())).toBe(true);
     expect(cc1.isZero(itemKey())).toBe(true);
   });
 
-  it("no secret is derived from a wiped team key, and no wiped item key is shared (review 090 D)", () => {
+  it("a wrapped key of the wrong length is wiped (review 092 F)", async () => {
+    const { item1 } = await shared();
+    const item = parseItem(item1, { teamId: T, itemId: "item-1" });
+    const secret = cc1.randomBytes(32);
+    const record = createShare(cc1, { teamId: T, itemId: "item-1", shareId: "email" }, secret, cc1.randomBytes(31), item);
+    const unwrap = vi.spyOn(cc1, "aeadDecrypt");
+    expect(() => openShareKey(record, secret, item)).toThrow(failed);
+    expect(cc1.isZero(unwrap.mock.results[0]!.value as Uint8Array)).toBe(true);
+  });
+
+  it("no secret is derived from a wiped team key, and no wiped item key is shared (review 090 D)", async () => {
+    const item = parseItem((await shared()).item1, { teamId: T, itemId: "item-1" });
     const ids = { teamId: T, itemId: "item-1", shareId: "email" };
     expect(() => shareSecret(cc1, new Uint8Array(32), ids)).toThrow(/a key was used after it was wiped/);
-    expect(() => createShare(cc1, ids, cc1.randomBytes(32), new Uint8Array(32))).toThrow(/a key was used after it was wiped/);
+    expect(() => createShare(cc1, ids, cc1.randomBytes(32), new Uint8Array(32), item)).toThrow(/a key was used after it was wiped/);
   });
 });

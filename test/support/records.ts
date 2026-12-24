@@ -36,7 +36,7 @@ export function sampleRecords() {
     { content: new TextEncoder().encode("hi"), meta: new Uint8Array([1]) },
   ]);
   const shareIds = { teamId: "team-1", itemId: "item-1", shareId: "share-1" };
-  const share = createShare(suite, shareIds, shareSecret(suite, teamKey, shareIds), openItemKey(item.record, teamKey));
+  const share = createShare(suite, shareIds, shareSecret(suite, teamKey, shareIds), openItemKey(item.record, teamKey), item.record);
   const inbox = createInbox(suite, { teamId: "team-1", inboxId: "inbox-1", teamKeyVersion: 1, createdBy: "alice", createdAt: 1 }, teamKey);
   const submission = createSubmission(suite, { teamId: "team-1", inboxId: "inbox-1", submissionId: "submission-1" }, inbox.publicKey, 1, [
     { content: new TextEncoder().encode("hello") },

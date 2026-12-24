@@ -48,7 +48,7 @@ export async function createLinkClient(options: LinkClientOptions = {}): Promise
       const item = parseItem(itemRecord, { teamId, itemId });
       const secret = decodeShareSecret(linkKey);
       try {
-        return openedItem(ports, item, openShareKey(share, secret));
+        return openedItem(ports, item, openShareKey(share, secret, item));
       } finally {
         ports.suite.wipe(secret);
       }

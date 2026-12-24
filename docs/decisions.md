@@ -984,6 +984,8 @@ Problem: a share link carries the item's own key (D-22), so every link to an ite
 
 Decision: a link share has a `shareId` and its own secret, derived from the item's team key version and the ids. The secret wraps the item key in a small `share` record (§4.12). The library returns the record and the integration stores it, lists its shares, and destroys the record of one it ends. The link carries the secret under the prefix `2` (§3.5). One member call, `shareItem`, creates a share or shows its link again; `openShare` opens it.
 
+Amended before its first release (review 092 B): the wrap also binds the hash of the item's encrypted manifest, as the item key's wrap does. Every link gives its holder the item key, so without it, someone who opened one link could, with the server, show forged content to people using another (a streamed read still fails only at its end, SP-18). One field, no state or duty; the user's decision, since the attack needs two actors.
+
 `shareLinkKey`, which returns the item's own key, stays available and is deprecated for new links. Reading links of that form is permanent.
 
 Rejected:

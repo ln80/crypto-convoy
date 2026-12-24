@@ -38,7 +38,7 @@ Not goals: a code or passcode in the key, recipient keys, inbox links (their key
 
 ### Record `share` (`v` 1, `cc1`)
 
-`{ teamId, itemId, shareId, wrappedItemKey }`, with `wrappedItemKey = wrap(shareSecret, "share-item-key", teamId, itemId, shareId, itemKey)`.
+`{ teamId, itemId, shareId, wrappedItemKey }`, with `wrappedItemKey = wrap(shareSecret, "share-item-key", teamId, itemId, shareId, manifestHash, itemKey)` (`manifestHash` added by review 092 B).
 
 The library returns it and the integration stores it, like a `submission` (D-25). It never goes to the key store. A recipient checks it by opening it; nothing in it is shown as fact.
 
@@ -154,5 +154,7 @@ Not affected: intake links, submissions, the export reader, and the passcode, wh
 - The derivation and the record builder are in `records/share.ts` too, since the vectors and tests need them. Nothing public reaches them until step 4. Both refuse a wiped key, half of 090-D; the other half, holding a copy across awaits, is `shareItem`'s.
 - SP-27 stays deferred: its test file exists, but members can't create shares yet. Step 4 adds the server's view and removes the status.
 - Eleven rules were broken one by one, each caught by a test.
+
+**The share binds the item's manifest (2026-12-24).** [Review 092](../reviews/092-adversarial-link-shares.md) (`adversarial`) found that someone who opened one link could, with the server, show forged content to people using another. The user chose to close it before 1.2.0. `share.v1.json` was regenerated, with more refused cases: no release contains it. [Review 093](../reviews/093-change-share-binds-manifest.md) (`change`): one text.
 
 Plan 047 also planned to use D-71 and prefix `"2"`: it takes the next free ones.
