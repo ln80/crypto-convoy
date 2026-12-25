@@ -165,15 +165,23 @@ The user's decision (2026-12-25): a branch not merged for now, one to two months
 - Security fixes land on `main` first, then arrive by rebase.
 - If stage 1 is still open after three months, decide again: freeze, narrow, or drop.
 
-At the freeze: fold §15 into the sections it extends, reword §10 and rule 1 of `AGENTS.md` ("writers use the newest"), and update the `add-algorithm-suite` skill.
+At the freeze, §15 stays its own section and loses its draft label: folding it in would scatter "if this suite" conditions through text that is clear today. The tables of §3.5, §4, §11 and §13 gain a short row pointing to it, §10 and rule 1 of `AGENTS.md` ("writers use the newest") are reworded, and the `add-algorithm-suite` skill is updated.
 
 ## Steps
 
 1. **Spec (done, 2026-12-25):** D-72, SP-28 (deferred), TH-32, key hierarchy, protocol §15 and three labels.
-2. Vectors: X-Wing (draft-11), the seal, `member-kem`, a chain that switches, a `cc1-xwing` inbox and submission.
+2. **Vectors (done, 2026-12-25):** X-Wing (draft-11), the seal, `member-kem`, a chain that switches, a `cc1-xwing` inbox and submission.
 3. Suite, labels per suite, `member-kem`, readers.
 4. Publishing, the switch, `reconcile`, the overview.
 5. Inboxes and submissions.
 6. Formal model: the chain with `member-kem`, and a run where every X25519 key is revealed.
 7. Security tests on both suites; with the setting off, today's vectors and records unchanged; no X-Wing key derived from a wiped seed.
 8. `adversarial` review with fresh-context reviewers.
+
+## Execution notes
+
+**Step 2, vectors (2026-12-25).** `cc1-xwing.draft1.json`, from a generator that uses only libsodium (`test/vectors/generate/cc1-xwing.mjs`, with the X-Wing draft's own vectors in `xwing-draft-11.json`).
+
+- `test/compatibility/cc1-xwing.vectors.test.ts` checks it with a second X-Wing, built from Node's ML-KEM, SHA-3 and X25519 (OpenSSL), and with the library's encoder. No new dependency. The X-Wing half needs Node 24.7 or later and is skipped below; the payloads and signatures are checked on every version.
+- Twelve values were changed one by one; each change was caught.
+- Not replayed by the library yet: the error codes of the refused records, chains and links wait for the readers (step 3).

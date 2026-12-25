@@ -1100,7 +1100,7 @@ Later, not in v1:
 
 ## 15. Post-quantum suite `cc1-xwing` (draft)
 
-> **Draft, not released** (D-72). No released version of the library reads or writes it, and everything in this section can still change. Until it is frozen, `SUITE` below is the draft id `cc1-xwing-draft1`; each incompatible change takes the next number, and data written under a draft id is thrown away. Frozen, `SUITE` becomes `cc1-xwing`, for good, and this section is folded into the ones it extends.
+> **Draft, not released** (D-72). No released version of the library reads or writes it, and everything in this section can still change. Until it is frozen, `SUITE` below is the draft id `cc1-xwing-draft1`; each incompatible change takes the next number, and data written under a draft id is thrown away. Frozen, `SUITE` becomes `cc1-xwing`, for good, and the tables of the sections it extends point here.
 
 Seals that resist a quantum computer, for the two stored things that depend on X25519: the team key in a roster and the content key of a submission (TH-32, SP-28). `cc1` stays the default and stays fully supported. Everything this section doesn't mention is as in §1–§13.
 
@@ -1214,3 +1214,7 @@ An inbox created under a team key version in this suite is in this suite; one cr
 | Deriving `kemSecretKey` from `signingSeed` | A cryptographer's review: the derivation is permanent |
 | Cost on phones, and of rosters near 200 members | Measured on real devices |
 | The switch, with members away, owners racing and a hostile server | Security tests, the formal models, an `adversarial` review |
+
+### 15.8 Draft vectors
+
+`test/vectors/cc1-xwing.draft1.json`: the X-Wing draft's own vectors, the seal, the derived keys and `member-kem` records, a chain that switches, an inbox, its link and a submission, with refused cases for each. It isn't frozen and isn't in the list of §13: a new draft number gets a new file and removes the old one. At the freeze it becomes a `v1` file.
