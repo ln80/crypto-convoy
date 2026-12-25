@@ -101,6 +101,7 @@ function streamPull(key: Uint8Array, header: Uint8Array): StreamPull {
 
 export const cc1: Suite = {
   id: "cc1",
+  labelPrefix: "crypto-convoy/v1/",
   sizes: SIZES,
 
   randomBytes,

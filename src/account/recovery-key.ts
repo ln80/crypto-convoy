@@ -7,7 +7,7 @@ import type { KeyPair, Suite } from "../suites/suite.js";
 export function deriveRecoveryKey(suite: Suite, accountId: string, phrase: string): Uint8Array {
   const seed = suite.recoverySeed(phrase);
   try {
-    return suite.keyedHash(seed, labelled("recovery-key", string(accountId)));
+    return suite.keyedHash(seed, labelled(suite, "recovery-key", string(accountId)));
   } finally {
     suite.wipe(seed);
   }
@@ -16,9 +16,9 @@ export function deriveRecoveryKey(suite: Suite, accountId: string, phrase: strin
 /** The recovery key and the recovery signing key, from one BIP-39 seed. The caller wipes both. Throws `WRONG_CREDENTIAL`. */
 export function deriveRecoveryKeys(suite: Suite, accountId: string, phrase: string): { recoveryKey: Uint8Array; signing: KeyPair } {
   const seed = suite.recoverySeed(phrase);
-  const signingSeed = suite.keyedHash(seed, labelled("recovery-signing-key", string(accountId)));
+  const signingSeed = suite.keyedHash(seed, labelled(suite, "recovery-signing-key", string(accountId)));
   try {
-    return { recoveryKey: suite.keyedHash(seed, labelled("recovery-key", string(accountId))), signing: suite.signingKeyPair(signingSeed) };
+    return { recoveryKey: suite.keyedHash(seed, labelled(suite, "recovery-key", string(accountId))), signing: suite.signingKeyPair(signingSeed) };
   } finally {
     suite.wipe(seed, signingSeed);
   }

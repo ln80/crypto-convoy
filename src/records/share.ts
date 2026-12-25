@@ -35,7 +35,7 @@ const wrapContext = (c: ShareContext, item: SharedItem): Field[] => [...shareCon
 /** `teamKey` is the version the item's record names. A wiped one would give a secret anyone can compute. */
 export function shareSecret(suite: Suite, teamKey: Uint8Array, context: ShareContext): Uint8Array {
   assertLive(suite, teamKey);
-  return suite.keyedHash(teamKey, labelled("share-secret", ...shareContext(context)));
+  return suite.keyedHash(teamKey, labelled(suite, "share-secret", ...shareContext(context)));
 }
 
 export function createShare(suite: Suite, context: ShareContext, secret: Uint8Array, itemKey: Uint8Array, item: SharedItem): Share {

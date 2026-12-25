@@ -5,7 +5,7 @@ import type { Suite } from "../suites/suite.js";
 
 /** One job per key: the content key never hashes content itself. */
 export function partRefKey(suite: Suite, contentKey: Uint8Array): Uint8Array {
-  return suite.keyedHash(contentKey, labelled("part-ref"));
+  return suite.keyedHash(contentKey, labelled(suite, "part-ref"));
 }
 
 export function partRef(suite: Suite, refKey: Uint8Array, content: Uint8Array): string {

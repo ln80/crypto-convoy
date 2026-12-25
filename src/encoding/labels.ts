@@ -1,8 +1,6 @@
 // Labels of protocol §1. Released names never change (§10); a new purpose is a new name.
 import { enc, string, type Field } from "./canonical.js";
 
-const LABEL_PREFIX = "crypto-convoy/v1/";
-
 export const LABELS = [
   "pin-key",
   "pin-oprf",
@@ -37,12 +35,7 @@ export const LABELS = [
 
 export type Label = (typeof LABELS)[number];
 
-/** `string label(name)`: the first field of every canonical payload. */
-function labelField(name: Label): Field {
-  return string(LABEL_PREFIX + name);
-}
-
-/** `enc(string label(name), fields…)`. */
-export function labelled(name: Label, ...fields: readonly Field[]): Uint8Array {
-  return enc(labelField(name), ...fields);
+/** `enc(string label(name), fields…)`: every canonical payload starts with its label, in its suite's form. */
+export function labelled(suite: { readonly labelPrefix: string }, name: Label, ...fields: readonly Field[]): Uint8Array {
+  return enc(string(suite.labelPrefix + name), ...fields);
 }

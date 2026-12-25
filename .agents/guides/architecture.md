@@ -34,6 +34,7 @@ Every cryptographic primitive goes through a `Suite` object, selected by the id 
 ```ts
 interface Suite {
   readonly id: string;                 // stored in records; never reused, never changed
+  readonly labelPrefix: string;        // starts every label (§1): binds what is made to its suite
   wrap / unwrap                        // AEAD with associated data (§3.1)
   seal / open                          // anonymous public-key encryption, context inside (§3.2)
   generateSigningKeyPair / sign / verify   // strict verification (§2, §3.3)
@@ -50,6 +51,7 @@ export function suiteFor(id: string): Suite  // throws UNSUPPORTED_VERSION for u
 ```
 
 - **Writers** use `CURRENT_SUITE`. **Readers** use `suiteFor(record.suite)`.
+- **Hashes of another record use that record's suite:** `keysHash(keys)` and `recordHash(record)` take it from the record, never from the caller.
 - **Seals use the recipient key's suite**, not the current one: a key type must match its seal.
 - A new suite is registered for reading one release before `CURRENT_SUITE` switches to it (two-release rollout). See [add-algorithm-suite](../skills/add-algorithm-suite/SKILL.md).
 

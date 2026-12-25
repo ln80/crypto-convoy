@@ -65,12 +65,12 @@ describe("SP-22: the reconcile plan never widens access outside its rule", () =>
     const newest: Newest = selfRekey === "none" ? "same" : selfRekey === "held" ? "recovery" : "unproven";
     const selfKeys = account(self, { holds: selfRekey !== "none", heldBefore: false, active: true, owner: true, newest });
     keys.set(self, selfKeys);
-    holders.push({ accountId: self, memberKeysVersion: 1, keysHash: keysHash(cc1, selfKeys[0]!), teamKeyVersion: VERSION, signer });
+    holders.push({ accountId: self, memberKeysVersion: 1, keysHash: keysHash(selfKeys[0]!), teamKeyVersion: VERSION, signer });
     cases.forEach((c, i) => {
       const id = ids[i]!;
       const list = account(id, c);
       keys.set(id, list);
-      if (c.holds) holders.push({ accountId: id, memberKeysVersion: 1, keysHash: keysHash(cc1, list[0]!), teamKeyVersion: VERSION, signer });
+      if (c.holds) holders.push({ accountId: id, memberKeysVersion: 1, keysHash: keysHash(list[0]!), teamKeyVersion: VERSION, signer });
     });
     const snapshot: MembershipSnapshot = {
       version: VERSION,

@@ -65,7 +65,7 @@ export async function openOwnAccess(
 
   const { suite } = ports;
   const { record, entry, bundle } = found;
-  if (!suite.equal(entry.keysHash, keysHash(suite, bundle.published))) throw trustFailure("key_mismatch");
+  if (!suite.equal(entry.keysHash, keysHash(bundle.published))) throw trustFailure("key_mismatch");
   const teamKey = openRosterEntry(record, entry, bundle.pairs.encryption);
   // Opening the link with the opened key confirms it is the key that record was made with (§4.5).
   if (record.version > 1) suite.wipe(openPreviousKey(record, teamKey));

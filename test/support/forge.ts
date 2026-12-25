@@ -34,8 +34,8 @@ type Named = { accountId: string; keys: Pairs; memberKeysVersion?: number; publi
 
 function hashOf(teamId: string, who: Named): Uint8Array {
   return keysHash(
-    cc1,
     who.published ?? {
+      suite: cc1,
       teamId,
       accountId: who.accountId,
       memberKeysVersion: who.memberKeysVersion ?? 1,

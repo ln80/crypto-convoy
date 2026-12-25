@@ -189,7 +189,7 @@ export class TeamOwner {
   #holdsOwn(keys: MemberKeys): boolean {
     const { suite } = this.#core.ports;
     const own = newestOwn(this.#core.ownKeys());
-    return own !== undefined && own.memberKeysVersion === keys.memberKeysVersion && suite.equal(keysHash(suite, own), keysHash(suite, keys));
+    return own !== undefined && own.memberKeysVersion === keys.memberKeysVersion && suite.equal(keysHash(own), keysHash(keys));
   }
 
   /**
@@ -239,7 +239,7 @@ export class TeamOwner {
     const newest = published.get(handle.accountId)?.at(-1);
     if (!newest) throw new ConvoyError("NOT_GRANTED");
     if (newest.memberKeysVersion !== handle.memberKeysVersion) throw new ConvoyError("STALE_VERSION");
-    if (toBase64url(keysHash(newest.suite, newest)) !== handle.keysHash) throw this.#core.markUnverified(trustFailure("key_mismatch"));
+    if (toBase64url(keysHash(newest)) !== handle.keysHash) throw this.#core.markUnverified(trustFailure("key_mismatch"));
     // Never below keys the account held in any loaded version: the server hid the newer record, and
     // these keys are retired (reviews 057 A, 061 B).
     if (((await held()).get(handle.accountId) ?? 0) > newest.memberKeysVersion) throw this.#core.markUnverified(trustFailure("key_mismatch"));
@@ -258,7 +258,7 @@ export class TeamOwner {
     const { suite } = core.ports;
     for (const holder of holders) {
       const record = keys.get(holder.accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
-      if (!record || !suite.equal(keysHash(suite, record), holder.keysHash)) throw core.markUnverified(trustFailure("key_mismatch"));
+      if (!record || !suite.equal(keysHash(record), holder.keysHash)) throw core.markUnverified(trustFailure("key_mismatch"));
     }
     // An account's newest listed keys are never below keys it held in an older version either: an
     // outdated account would be re-admitted with keys it retired (review 061 B).
@@ -286,7 +286,7 @@ export class TeamOwner {
     const selfHeld = new Set(
       [newestOwn(core.ownKeys())]
         .filter((own): own is MemberKeys => own !== undefined)
-        .filter((own) => keys.get(core.accountId)?.some((k) => k.memberKeysVersion === own.memberKeysVersion && suite.equal(keysHash(suite, k), keysHash(suite, own))))
+        .filter((own) => keys.get(core.accountId)?.some((k) => k.memberKeysVersion === own.memberKeysVersion && suite.equal(keysHash(k), keysHash(own))))
         .map((own) => own.memberKeysVersion),
     );
 
@@ -339,10 +339,10 @@ export class TeamOwner {
       if (approved.some((k) => k.accountId === accountId)) continue;
       // The keys held, resolved from their published record and checked against the pinned hash.
       const keys = published.get(accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
-      if (!keys || !suite.equal(keysHash(suite, keys), holder.keysHash)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
-      recipients.push(recipientFromKeys(suite, keys));
+      if (!keys || !suite.equal(keysHash(keys), holder.keysHash)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
+      recipients.push(recipientFromKeys(keys));
     }
-    for (const keys of approved) recipients.push(recipientFromKeys(suite, keys));
+    for (const keys of approved) recipients.push(recipientFromKeys(keys));
     return { recipients, dropped };
   }
 

@@ -216,7 +216,7 @@ describe("SP-11: teams survive an account key rotation", () => {
     await mallory.vault.joinTeam("team-1");
     const m = await bundleOf(mallory.vault);
     const v = await bundleOf(bob.vault);
-    const entry = (accountId: string, b: typeof m) => ({ accountId, memberKeysVersion: b.memberKeysVersion, keysHash: keysHash(cc1, b.published), encryptionPublicKey: b.pairs.encryption.publicKey });
+    const entry = (accountId: string, b: typeof m) => ({ accountId, memberKeysVersion: b.memberKeysVersion, keysHash: keysHash(b.published), encryptionPublicKey: b.pairs.encryption.publicKey });
     const forged = teamKeyVersionToJson(
       createTeamKeyVersion(cc1, {
         teamId: "team-1", version: 9, prevHash: cc1.randomBytes(32),
@@ -291,7 +291,7 @@ describe("SP-07: a local anchor changed on the device never reaches the floor (D
     const entry = (accountId: string, b: typeof m) => ({
       accountId,
       memberKeysVersion: b.memberKeysVersion,
-      keysHash: keysHash(cc1, b.published),
+      keysHash: keysHash(b.published),
       encryptionPublicKey: b.pairs.encryption.publicKey,
     });
     // A version 9 the server forged: owned by mallory, rostering bob's real keys.
