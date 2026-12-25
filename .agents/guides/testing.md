@@ -26,6 +26,8 @@ Tests prove the security properties. Every property in [docs/security-properties
 | `compatibility` | `test/compatibility/` | Replay of frozen vectors; cohabitation of format versions and suites |
 | `fuzz` | `test/fuzz/` | Bounded fuzzing of every parser (opt-in: `npm run test:fuzz`) |
 
+The security project runs twice in CI: as is, and with `postQuantum` on for every client (`npm run test:post-quantum`). Write a security test so it holds in both: helpers in `test/support/` follow the team's suite (`accessOf`, `forgeVersion`, `servedKey`); a test about one suite names its settings (`world({ settings: FAST })`).
+
 ## Frozen vectors (`test/vectors/*.v1.json`)
 
 - One file per area, as listed in protocol §13. Each case has inputs (including the fixed random values), intermediate values and outputs.

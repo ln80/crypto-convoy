@@ -36,7 +36,7 @@ describe("SP-06: a removed member can't open what comes after the rotation", () 
     }
     expect(await accessOf(bob.store, "bob", version)).toBeNull();
     const carolAccess = (await accessOf(bob.store, "carol", version))!;
-    expect(() => carolAccess.open(held.bundle.pairs.encryption)).toThrow();
+    expect(() => carolAccess.open(held.bundle)).toThrow();
 
     // Items from before stay readable: history is not protected (AS-07).
     expect((await members.carol!.vault.openTeam("team-1")).state).toBe("ready");

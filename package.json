@@ -54,6 +54,7 @@
     "test:unit": "vitest run --project unit",
     "test:properties": "vitest run --project properties",
     "test:security": "vitest run --project security",
+    "test:post-quantum": "CONVOY_POST_QUANTUM=1 vitest run --project security",
     "test:compatibility": "vitest run --project compatibility",
     "test:fuzz": "vitest run --project fuzz",
     "bench": "vitest run --project bench",

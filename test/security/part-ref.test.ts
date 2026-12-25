@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { cc1 } from "../../src/suites/cc1/index.js";
-import { outsider } from "../support/link-client.js";
+import { outsider, servedKey } from "../support/link-client.js";
 import { team } from "../support/teams.js";
 
 const file = new TextEncoder().encode("the same file, attached twice");
@@ -17,7 +17,7 @@ describe("SP-21: part references are keyed per item", () => {
     const b = aliceTeam.beginItem();
     expect(a.partRef(file)).not.toBe(b.partRef(file));
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
-    const submission = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1");
+    const submission = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1", await servedKey(aliceTeam, "inbox-1"));
     expect(submission.partRef(file)).not.toBe(a.partRef(file));
   });
 

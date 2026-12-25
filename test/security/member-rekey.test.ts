@@ -52,7 +52,7 @@ describe("SP-12: compromised member keys can be replaced", () => {
     expect(session.currentVersion).toBe(version);
 
     // The old keys hold nothing for the new version: the roster seals it to the new keys only.
-    expect(() => access.open(old.pairs.encryption)).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+    expect(() => access.open(old)).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
   });
 
   it("the vault deletes the replaced keys once the new ones are approved, and the team still opens (§6.8 step 4)", async () => {

@@ -32,7 +32,7 @@ describe("SP-02: a team session holds only its own team's keys", () => {
 
     const accessB = (await accessOf(alice.store, "alice", 2, "team-2"))!;
     const keysA = await bundleOf(alice.vault, "team-1");
-    expect(() => accessB.open(keysA.pairs.encryption)).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+    expect(() => accessB.open(keysA)).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
 
     const v2B = parseTeamKeyVersion(await alice.store.get({ type: "team-key-version", teamId: "team-2", version: 2 }), { teamId: "team-2" });
     const keyA = await sessionInternals(teamA).teamKey(1);

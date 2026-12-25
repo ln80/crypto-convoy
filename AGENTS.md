@@ -45,6 +45,7 @@ Never implement behaviour the protocol doesn't specify. If the spec is missing o
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit, properties, security and compatibility projects |
 | `npm run test:security` | Adversarial tests only |
+| `npm run test:post-quantum` | The security tests again, with `postQuantum` on for every client (plan 047) |
 | `npm run test:fuzz` | Bounded fuzzing (opt-in) |
 | `npm run bench` | What a device fetches per operation, for a few team sizes (opt-in, plan 043) |
 | `npm run test:browser` | Browser adapter tests (Node, with fake IndexedDB) |

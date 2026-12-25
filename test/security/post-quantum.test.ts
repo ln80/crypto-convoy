@@ -10,6 +10,10 @@ import { createTeamKeyVersion, parseTeamKeyVersion, teamKeyVersionToJson, versio
 import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import type { TeamSession } from "../../src/team/session.js";
+import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
+import { openItemKey, parseItem } from "../../src/records/item.js";
+import { openPreviousKey, openRosterEntry } from "../../src/records/team-key-version.js";
+import type { MemberBundle } from "../../src/team/context.js";
 import { bundleOf, strangerKeys, versionRecord } from "../support/forge.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
 import { outsider } from "../support/link-client.js";
@@ -18,6 +22,8 @@ import { keysHandle, teamIn } from "../support/teams.js";
 
 const PQ = cc1Xwing.id;
 type World = ReturnType<typeof world>;
+/** Whatever the run's default (`test:post-quantum`). */
+const inCc1 = () => world({ settings: FAST });
 const withSetting = () => world({ settings: POST_QUANTUM });
 const kemKey = (accountId: string, memberKeysVersion = 1) => ({ type: "member-kem", teamId: "team-1", accountId, memberKeysVersion }) as const;
 const stored = (w: World, accountId: string, version = 1) => w.server.as(accountId).get(kemKey(accountId, version));
@@ -39,7 +45,7 @@ async function shares(from: TeamSession, to: TeamSession, itemId: string) {
 
 describe("the setting off (§15.6)", () => {
   it("publishes, asks for and writes nothing of the suite", async () => {
-    const w = world();
+    const w = inCc1();
     const { members, aliceTeam } = await teamIn(w, "bob");
     const { store, vault } = members.alice!;
     store.failOn({ type: "member-kem" });
@@ -78,7 +84,7 @@ describe("SP-28: a new team starts in the post-quantum suite", () => {
 
 describe("SP-22: a team switches as a whole, once every holder has a key", () => {
   it("waits for the last member, then switches without changing anyone's access", async () => {
-    const w = world();
+    const w = inCc1();
     const { members, aliceTeam } = await teamIn(w, "bob");
     expect(await shares(aliceTeam, await members.bob!.vault.openTeam("team-1"), "old")).toEqual([7]);
     const alice = await upgraded(w, "alice");
@@ -124,7 +130,7 @@ describe("SP-22: a team switches as a whole, once every holder has a key", () =>
   });
 
   it("a store that refuses the key changes nothing else: the team opens", async () => {
-    const w = world();
+    const w = inCc1();
     await teamIn(w);
     const alice = await upgraded(w, "alice");
     alice.store.onCommit(() => { throw new Error("refused"); });
@@ -144,7 +150,7 @@ describe("SP-28: a hostile server or session around the published keys", () => {
     });
 
   it("a key bob didn't sign is missing: no switch, and bob is told", async () => {
-    const w = world();
+    const w = inCc1();
     const { members } = await teamIn(w, "bob");
     await members.bob!.store.commit([{ op: "create", key: kemKey("bob"), record: await junk(w, strangerKeys().signing.secretKey) }]);
     const team = await (await upgraded(w, "alice")).vault.openTeam("team-1");
@@ -189,7 +195,7 @@ describe("SP-28: a hostile server or session around the published keys", () => {
   });
 
   it("a key hidden between the plan and the rotation cancels the switch, writing nothing", async () => {
-    const w = world();
+    const w = inCc1();
     await teamIn(w, "bob");
     await (await upgraded(w, "bob")).vault.openTeam("team-1");
     const alice = await upgraded(w, "alice");
@@ -279,7 +285,7 @@ describe("SP-14, SP-28: inboxes of a switched team (§15.4)", () => {
   });
 
   it("a cc1 inbox keeps its link and works in a switched team, ignoring a served key", async () => {
-    const w = world();
+    const w = inCc1();
     await teamIn(w);
     const alice = await upgraded(w, "alice");
     const team = await alice.vault.openTeam("team-1");
@@ -294,7 +300,7 @@ describe("SP-14, SP-28: inboxes of a switched team (§15.4)", () => {
   });
 
   it("a switch during the creation: the retry writes in the new version's suite", async () => {
-    const w = world();
+    const w = inCc1();
     await teamIn(w);
     const alice = await upgraded(w, "alice");
     const team = await alice.vault.openTeam("team-1");
@@ -311,5 +317,81 @@ describe("SP-14, SP-28: inboxes of a switched team (§15.4)", () => {
     const { linkKey } = await team.createInbox("inbox-1");
     expect([raced, linkKey[0]]).toEqual([true, "3"]);
     expect(await inboxRecord(w, "inbox-1")).toMatchObject({ suite: PQ, teamKeyVersion: 2 });
+  });
+});
+
+describe("SP-28: everything recorded, and every X25519 key broken later", () => {
+  /** What someone with the server's records and these X25519 secrets opens: versions, items, inboxes. */
+  async function harvest(w: World, broken: readonly Uint8Array[], items: string[], inboxes: string[]) {
+    const store = w.server.as("alice");
+    const pairs = broken.flatMap((secretKey) => [
+      { publicKey: cc1.encryptionPublicKey(secretKey), secretKey },
+      // Tried as an X-Wing secret too, in case one were ever derived from it.
+      { publicKey: cc1Xwing.encryptionPublicKey(secretKey), secretKey },
+    ]);
+    const attempt = <T>(run: () => T): T | undefined => {
+      try {
+        return run();
+      } catch {
+        return undefined;
+      }
+    };
+    const teamKeys = new Map<number, Uint8Array>();
+    const records = (await store.list({ type: "team-key-version", teamId: "team-1", fromVersion: 1 })).map((json) => parseTeamKeyVersion(json, { teamId: "team-1" }));
+    for (const record of records) {
+      for (const entry of record.roster) {
+        for (const pair of pairs) {
+          const key = attempt(() => openRosterEntry(record, entry, pair));
+          if (key) teamKeys.set(record.version, key);
+        }
+      }
+    }
+    // Every link, with every key found.
+    for (const record of [...records].reverse()) {
+      const key = teamKeys.get(record.version);
+      const previous = key && record.version > 1 ? attempt(() => openPreviousKey(record, key)) : undefined;
+      if (previous) teamKeys.set(record.version - 1, previous);
+    }
+    const opened: string[] = [];
+    for (const itemId of items) {
+      const item = parseItem(await store.get({ type: "item", teamId: "team-1", itemId }), { teamId: "team-1", itemId });
+      if ([...teamKeys.values()].some((key) => attempt(() => openItemKey(item, key)))) opened.push(itemId);
+    }
+    for (const inboxId of inboxes) {
+      const inbox = parseInbox(await store.get({ type: "inbox", teamId: "team-1", inboxId }), { teamId: "team-1", inboxId });
+      if ([...teamKeys.values()].some((key) => attempt(() => openInboxKey(inbox, key)))) opened.push(inboxId);
+    }
+    return { versions: [...teamKeys.keys()].sort(), opened };
+  }
+  const writeItem = async (team: TeamSession, itemId: string) => {
+    const draft = team.beginItem();
+    draft.addPart(new Uint8Array([1]));
+    await draft.seal(itemId);
+  };
+  const x25519 = ({ pairs }: MemberBundle) => pairs.encryption.secretKey;
+
+  it("opens the cc1 past (SP-28 Limit), and nothing written since the switch", async () => {
+    const w = inCc1();
+    const { aliceTeam } = await teamIn(w, "bob");
+    await writeItem(aliceTeam, "old");
+    await aliceTeam.createInbox("old-inbox");
+    const [alice, bob] = [await upgraded(w, "alice"), await upgraded(w, "bob")];
+    await bob.vault.openTeam("team-1");
+    const team = await alice.vault.openTeam("team-1");
+    expect(await team.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: 3 });
+    await writeItem(team, "new");
+    await team.createInbox("new-inbox");
+    await team.owner().rotate({ keep: ["alice", "bob"] });
+    await writeItem(team, "newer");
+    const broken = [x25519(await bundleOf(alice.vault)), x25519(await bundleOf(bob.vault))];
+    expect(await harvest(w, broken, ["old", "new", "newer"], ["old-inbox", "new-inbox"])).toEqual({ versions: [1, 2], opened: ["old", "old-inbox"] });
+  });
+
+  it("the attack is real: a team that never switched loses everything", async () => {
+    const w = inCc1();
+    const { members, aliceTeam } = await teamIn(w, "bob");
+    await writeItem(aliceTeam, "item");
+    await aliceTeam.createInbox("inbox");
+    expect(await harvest(w, [x25519(await bundleOf(members.bob!.vault))], ["item"], ["inbox"])).toEqual({ versions: [1, 2], opened: ["item", "inbox"] });
   });
 });

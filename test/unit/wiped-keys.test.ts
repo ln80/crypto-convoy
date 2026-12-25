@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { vaultInternals } from "../../src/account/vault.js";
 import { assertLive } from "../../src/blocks/live.js";
 import { isConvoyError } from "../../src/errors.js";
+import { createMemberKem, deriveKemKeyPair } from "../../src/records/member-kem.js";
+import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { world } from "../support/fixtures.js";
 
@@ -31,6 +33,15 @@ describe("the suite refuses a wiped key where it would produce something", () =>
     const { secretKey } = cc1.signingKeyPair(cc1.generateSigningSeed());
     secretKey.fill(0, 0, 32);
     expect(plainError(() => cc1.sign(secretKey, zeros(1))).message).toMatch(WIPED);
+  });
+
+  it("no X-Wing key is derived from a wiped seed: anyone could compute it (§15.2)", () => {
+    const context = { teamId: "team-1", accountId: "alice", memberKeysVersion: 1 };
+    const { secretKey } = cc1.signingKeyPair(cc1.generateSigningSeed());
+    expect(() => deriveKemKeyPair(cc1Xwing, context, secretKey)).not.toThrow();
+    secretKey.fill(0, 0, 32);
+    expect(plainError(() => deriveKemKeyPair(cc1Xwing, context, secretKey)).message).toMatch(WIPED);
+    expect(plainError(() => createMemberKem(cc1Xwing, context, secretKey)).message).toMatch(WIPED);
   });
 
   it("decryption doesn't check: a wrong key fails as it always did (review 071 A, B)", () => {

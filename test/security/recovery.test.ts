@@ -10,7 +10,7 @@ import { createVault } from "../../src/account/vault.js";
 import type { OprfService, RecordStore, WriteOp } from "../../src/ports.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
 import { FAST, replacePhrase, world } from "../support/fixtures.js";
-import { outsider } from "../support/link-client.js";
+import { outsider, servedKey } from "../support/link-client.js";
 import { team } from "../support/teams.js";
 
 const code = (c: string) => expect.objectContaining({ code: c });
@@ -126,7 +126,7 @@ describe("SP-19, D-70: the phrase unlocks without writing", () => {
     await aliceTeam.owner().rotate({ keep: ["alice", "bob"] });
     const content = new ContentStore();
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
-    const draft = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1");
+    const draft = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1", await servedKey(aliceTeam, "inbox-1"));
     addParts(draft, content, "sub-1", ["answers", "file"]);
     const record = await draft.seal("sub-1");
 

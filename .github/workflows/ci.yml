@@ -37,6 +37,8 @@ jobs:
       - run: npm run check:spec
       - run: npm run typecheck
       - run: npm test
+      # The security tests once more, every team in the draft post-quantum suite (plan 047).
+      - run: npm run test:post-quantum
       - run: npm run build
       - run: npm run test:package
       - name: The packed contents

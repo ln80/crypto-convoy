@@ -41,7 +41,7 @@ describe("SP-10 / SP-11 / SP-23: secureAccount", () => {
     const report = await aliceTeam.owner().reconcile(["alice", "bob"]);
     expect(report).toMatchObject({ rotatedTo: 3, approvedRekeys: ["bob"], needsHuman: [] });
     const access = (await accessOf(clean.store, "bob", 3))!;
-    expect(() => access.open(copied.bundle.pairs.encryption)).toThrow(code("DECRYPTION_FAILED"));
+    expect(() => access.open(copied.bundle)).toThrow(code("DECRYPTION_FAILED"));
     expect((await clean.vault.openTeam("team-1")).state).toBe("ready");
     expect(Buffer.from(vaultInternals(clean.vault).account().key).equals(Buffer.from(copied.accountKey))).toBe(false);
   });
@@ -188,7 +188,7 @@ describe("SP-11 / SP-23: secureAccount reports the product's teams whose keys we
     const { rotatedTo } = await aliceTeam.owner().reconcile(["alice", "bob"]);
     expect(await accessOf(members.alice!.store, "bob", rotatedTo!)).not.toBeNull();
     const access = (await accessOf(members.alice!.store, "bob", rotatedTo!))!;
-    expect(() => access.open(stolen.pairs.encryption)).toThrow();
+    expect(() => access.open(stolen)).toThrow();
     // And bob opens the team again from the new keys' floor (review 022 B).
     expect((await clean.vault.openTeam("team-1")).state).toBe("ready");
   });
@@ -335,6 +335,6 @@ describe("SP-11 / SP-23: secureAccount reports the product's teams whose keys we
     const session = await clean.vault.openTeam("team-1");
     const report = await session.owner().reconcile(["alice", "bob"]);
     expect(report).toMatchObject({ rotatedTo: 3, approvedRekeys: ["alice"] });
-    expect((await accessOf(clean.store, "alice", 3))!.open(copied.pairs.encryption)).toHaveLength(32);
+    expect((await accessOf(clean.store, "alice", 3))!.open(copied)).toHaveLength(32);
   });
 });

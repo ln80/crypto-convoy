@@ -13,6 +13,7 @@ import { createTeamKeyReceiver } from "../../src/team/receiver.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { FAST } from "../support/fixtures.js";
 import { ContentStore } from "../support/content-store.js";
+import { servedKey } from "../support/link-client.js";
 import { team } from "../support/teams.js";
 
 const CHUNK = cc1.sizes.streamChunk;
@@ -194,8 +195,8 @@ describe("SP-18: an id no reader accepts is refused before anything is written (
     await expect(aliceTeam.createInbox("a\0b")).rejects.toEqual(malformedRecord);
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
     const client = await createLinkClient();
-    expect(() => client.beginSubmission(linkKey, "team-1", long)).toThrow(malformedRecord);
-    const submission = client.beginSubmission(linkKey, "team-1", "inbox-1");
+    expect(() => client.beginSubmission(linkKey, "team-1", long, "x")).toThrow(malformedRecord);
+    const submission = client.beginSubmission(linkKey, "team-1", "inbox-1", await servedKey(aliceTeam, "inbox-1"));
     submission.addPart(new TextEncoder().encode("hello"));
     await expect(submission.seal(long)).rejects.toEqual(malformedRecord);
     expect(await submission.seal("sub-1")).toBeDefined();

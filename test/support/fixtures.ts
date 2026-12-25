@@ -11,6 +11,9 @@ export const FAST: Settings = { argon2: { write: { opslimit: 2, memlimit: 64 * M
 /** The post-quantum setting on (§15.6). */
 export const POST_QUANTUM: Settings = { ...FAST, postQuantum: true };
 
+/** `npm run test:post-quantum` runs the security tests a second time with the setting on by default. */
+export const ALL_POST_QUANTUM = process.env["CONVOY_POST_QUANTUM"] === "1";
+
 export interface Device {
   readonly vault: Vault;
   readonly store: TamperingStore;
@@ -30,7 +33,7 @@ export function world(options: { budget?: number; settings?: Settings } = {}) {
     const store = new TamperingStore(server.as(accountId));
     const localKeys = extra.localKeys ?? new MemoryLocalKeyStore();
     // The public keys the integration ships in its client code (D-53), from this world's OPRF server.
-    const base = extra.settings ?? options.settings ?? FAST;
+    const base = extra.settings ?? options.settings ?? (ALL_POST_QUANTUM ? POST_QUANTUM : FAST);
     const settings = base.oprf ? base : { ...base, oprf: await oprf.clientSettings() };
     const vault = await createVault({ store, oprf: extra.oprf ?? oprf, deviceKeys: localKeys, anchors: localKeys, clock, settings }, accountId);
     return { vault, store, localKeys };
