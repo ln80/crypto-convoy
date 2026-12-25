@@ -11,7 +11,7 @@ src/
   ports.ts          RecordStore, OprfService, LocalKeyStore, Clock, Settings (protocol §12)
   internal/         byte helpers shared by every layer
   encoding/         canonical encoding (§1), base64url, labels table and label(name), link values (§3.5)
-  suites/           the suite registry (below) and the cc1 implementation
+  suites/           the suite registry (below), cc1, and the draft cc1-xwing (§15)
   blocks/           wrap, seal, sign, stream (§3.1–3.4): label and context are built here
   records/          one module per record type of §4: type, shape validation, payload encoder, build and open
   account/          the account vault (§5): unlock methods, devices, rotation, member-key custody
@@ -50,9 +50,10 @@ export const CURRENT_SUITE: Suite = CC1;
 export function suiteFor(id: string): Suite  // throws UNSUPPORTED_VERSION for unknown ids, before any crypto
 ```
 
-- **Writers** use `CURRENT_SUITE`. **Readers** use `suiteFor(record.suite)`.
+- **Writers** use `CURRENT_SUITE`, or the suite §15 states for that record. **Readers** use `suiteFor(record.suite)`.
 - **Hashes of another record use that record's suite:** `keysHash(keys)` and `recordHash(record)` take it from the record, never from the caller.
-- **Seals use the recipient key's suite**, not the current one: a key type must match its seal.
+- **Seals use the suite of the record that contains them** (§15.1), and take a recipient key of that suite: a key type must match its seal.
+- `suite.kem` is present when a suite seals through a key encapsulation. Test it, never the suite's id.
 - A new suite is registered for reading one release before `CURRENT_SUITE` switches to it (two-release rollout). See [add-algorithm-suite](../skills/add-algorithm-suite/SKILL.md).
 
 ## Record version dispatch

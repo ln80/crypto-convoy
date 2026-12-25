@@ -191,3 +191,10 @@ At the freeze, §15 stays its own section and loses its draft label: folding it 
 - `cc1-xwing` is `cc1` with its seal replaced: a suite may carry a `kem`, and `blocks/seal.ts` then encapsulates and reuses `wrap`. The id stays `cc1-xwing-draft1`.
 - The library replays the draft vectors, refused cases with their exact code and reason; `linkRefused` waits for step 5. Samples, downgrade tests and fuzzing now run with the team's records in either suite.
 - Proven by breaking it: the never-back rule, the submission's suite, the hashed seals, the types allowed in the suite, the `member-kem` signature.
+
+**Step 4, publishing and the switch (2026-12-25).**
+
+- `postQuantum` in `Settings`; `member-kem` in the store port and the testing store. Keys are published with new member keys, and when the vault opens or exports a team, best effort.
+- Whether a version fits 384 KiB is computed before anything is sealed (`versionFits`), so `reconcile` doesn't rotate for nothing in a team that is too large.
+- A re-key whose post-quantum key disappears between the plan and the rotation drops that approval, like keys replaced meanwhile (D-64).
+- `test/security/post-quantum.test.ts`; the reconcile property covers the switch. Proven by breaking nine rules; one, the approval dropped in the race, had no test and got one.

@@ -17,7 +17,10 @@ import {
   type MemberKeyBundle,
   type MemberKeysWrap,
 } from "../records/member-keys-wrap.js";
+import { createMemberKem, deriveKemKeyPair, memberKemToJson } from "../records/member-kem.js";
 import { createTeamKeyVersion, recordHash, teamKeyVersionToJson, type TeamKeyVersion } from "../records/team-key-version.js";
+import { POST_QUANTUM_SUITE } from "../suites/registry.js";
+import type { Suite } from "../suites/suite.js";
 import type { MemberBundle, TeamPorts } from "../team/context.js";
 import { TeamSession, sessionInternals } from "../team/session.js";
 import type { AccountPorts, OpenAccount } from "./context.js";
@@ -46,6 +49,8 @@ export async function openedWraps(ports: AccountPorts, account: OpenAccount): Pr
 /** The public half of a bundle the vault holds: enough to check published keys, with no private key. */
 export interface HeldKeys {
   readonly memberKeysVersion: number;
+  /** The post-quantum key derived from the bundle, with `postQuantum` on (§15.2). */
+  readonly kemPublicKey?: Uint8Array;
   readonly signingPublicKey: Uint8Array;
   readonly encryptionPublicKey: Uint8Array;
 }
@@ -61,9 +66,10 @@ export async function heldKeys(ports: AccountPorts, account: OpenAccount): Promi
   try {
     for (const { wrap, bundle } of opened) {
       const { signing, encryption } = bundleKeyPairs(suite, bundle);
-      suite.wipe(signing.secretKey);
+      const kem = ports.settings.postQuantum ? deriveKemKeyPair(POST_QUANTUM_SUITE, wrap, signing.secretKey) : undefined;
+      suite.wipe(signing.secretKey, ...(kem ? [kem.secretKey] : []));
       const held = teams.get(wrap.teamId) ?? [];
-      held.push({ memberKeysVersion: wrap.memberKeysVersion, signingPublicKey: signing.publicKey, encryptionPublicKey: encryption.publicKey });
+      held.push({ ...(kem ? { kemPublicKey: kem.publicKey } : {}), memberKeysVersion: wrap.memberKeysVersion, signingPublicKey: signing.publicKey, encryptionPublicKey: encryption.publicKey });
       teams.set(wrap.teamId, held);
     }
   } finally {
@@ -109,6 +115,8 @@ interface NewMemberKeysOptions {
   readonly invite?: MemberKeysProofs["invite"];
   /** The anchor floor the bundle carries (§4.3, D-48, D-66). */
   readonly floor: Anchor;
+  /** The suite of the team's current version: a switched team's new keys need a `member-kem` (§15.2). */
+  readonly teamSuite: Suite;
 }
 
 /**
@@ -133,7 +141,7 @@ export function newMemberKeys(
   options: NewMemberKeysOptions,
 ): { ops: WriteOp[]; bundle: MemberBundle } {
   const keys = generateMemberKeys(ports, account, teamId, memberKeysVersion, options);
-  return { ops: memberKeysOps(ports, account, keys, options.floor), bundle: { ...keys.bundle, floor: options.floor } };
+  return { ops: memberKeysOps(ports, account, keys, options.floor, options.teamSuite), bundle: { ...keys.bundle, floor: options.floor } };
 }
 
 interface GeneratedKeys {
@@ -146,7 +154,7 @@ function generateMemberKeys(
   account: OpenAccount,
   teamId: string,
   memberKeysVersion: number,
-  options: Omit<NewMemberKeysOptions, "floor">,
+  options: Omit<NewMemberKeysOptions, "floor" | "teamSuite">,
 ): GeneratedKeys {
   const { suite, clock } = ports;
   const { accountId } = account;
@@ -172,8 +180,8 @@ function generateMemberKeys(
   return { raw, bundle: { memberKeysVersion, published, pairs } };
 }
 
-/** The published record and the wrap, with the floor inside the wrapped bundle (§4.3). */
-function memberKeysOps(ports: AccountPorts, account: OpenAccount, keys: GeneratedKeys, floor: Anchor): WriteOp[] {
+/** The published record and the wrap, with the floor inside the wrapped bundle (§4.3); and the keys' `member-kem` when the team needs one (§15.2). */
+function memberKeysOps(ports: AccountPorts, account: OpenAccount, keys: GeneratedKeys, floor: Anchor, teamSuite: Suite): WriteOp[] {
   const { published } = keys.bundle;
   const { accountId } = account;
   const { teamId, memberKeysVersion } = published;
@@ -181,8 +189,35 @@ function memberKeysOps(ports: AccountPorts, account: OpenAccount, keys: Generate
   const wrap = createMemberKeysWrap(ports.suite, context, account.key, { ...keys.raw, floor });
   return [
     { op: "create", key: { type: "member-keys", teamId, accountId, memberKeysVersion }, record: memberKeysToJson(published) },
+    ...(ports.settings.postQuantum || teamSuite.kem ? [memberKemOp(keys.bundle)] : []),
     { op: "create", key: { type: "member-keys-wrap", ...context }, record: memberKeysWrapToJson(wrap) },
   ];
+}
+
+function memberKemOp({ published, pairs }: Pick<MemberBundle, "published" | "pairs">): WriteOp {
+  const { teamId, accountId, memberKeysVersion } = published;
+  const record = createMemberKem(POST_QUANTUM_SUITE, published, pairs.signing.secretKey);
+  return { op: "create", key: { type: "member-kem", teamId, accountId, memberKeysVersion }, record: memberKemToJson(record) };
+}
+
+/**
+ * Publishes the post-quantum key of keys already published (§15.2), after the chain was verified up
+ * to `tip`: for the keys the current version is sealed to, so the team can switch, and for the newest,
+ * so they can be approved. Best effort: the team opens whatever the store answers.
+ */
+async function publishMemberKems(ports: AccountPorts, teamId: string, bundles: readonly MemberBundle[], tip: TeamKeyVersion): Promise<void> {
+  if (!ports.settings.postQuantum && !tip.suite.kem) return;
+  for (const [i, bundle] of bundles.entries()) {
+    const { accountId, memberKeysVersion } = bundle.published;
+    const held = tip.roster.some((e) => e.accountId === accountId && e.memberKeysVersion === memberKeysVersion);
+    if (held ? tip.suite.kem !== undefined : i > 0) continue;
+    try {
+      const known = await callPort(() => ports.store.get({ type: "member-kem", teamId, accountId, memberKeysVersion }));
+      if (known === null || known === undefined) await callPort(() => ports.store.commit([memberKemOp(bundle)]));
+    } catch (error) {
+      if (!isConvoyError(error) && !(error instanceof StoreConflictError)) throw error;
+    }
+  }
 }
 
 /** Team creation (§6.3): member keys and version 1, owned by and rostered to the creator, in one batch; the bundle's floor is version 1 (D-48), returned too. */
@@ -198,7 +233,9 @@ export function newTeamOps(
   const { bundle } = keys;
   const teamKey = suite.randomBytes(suite.sizes.key);
   const signer = { accountId: account.accountId, signingPublicKey: bundle.pairs.signing.publicKey };
-  const version = createTeamKeyVersion(suite, {
+  const teamSuite = ports.settings.postQuantum ? POST_QUANTUM_SUITE : suite;
+  const kem = teamSuite.kem ? createMemberKem(teamSuite, bundle.published, bundle.pairs.signing.secretKey) : undefined;
+  const version = createTeamKeyVersion(teamSuite, {
     teamId,
     version: 1,
     prevHash: new Uint8Array(suite.sizes.hash),
@@ -209,7 +246,7 @@ export function newTeamOps(
         // The version the keys were numbered with: 1 unless keys were already published under the account (§6.3, §5.9).
         memberKeysVersion,
         keysHash: keysHash(bundle.published),
-        encryptionPublicKey: bundle.pairs.encryption.publicKey,
+        encryptionPublicKey: kem?.kemPublicKey ?? bundle.pairs.encryption.publicKey,
       },
     ],
     createdAt: clock.now(),
@@ -219,7 +256,7 @@ export function newTeamOps(
   });
   suite.wipe(teamKey);
   const floor = { version: 1, hash: recordHash(version) };
-  return { ops: [...memberKeysOps(ports, account, keys, floor), { op: "create", key: { type: "team-key-version", teamId, version: 1 }, record: teamKeyVersionToJson(version) }], floor };
+  return { ops: [...memberKeysOps(ports, account, keys, floor, teamSuite), { op: "create", key: { type: "team-key-version", teamId, version: 1 }, record: teamKeyVersionToJson(version) }], floor };
 }
 
 /** The vault's own anchor for a team, apart from the sessions' (D-54). */
@@ -261,6 +298,7 @@ export async function openSession(ports: AccountPorts, account: OpenAccount, tea
     const tip = internals.current();
     await recordVaultAnchor(ports, account.accountId, teamId, { version: tip.version, hash: internals.currentHash() });
     await maintainBundles(ports, account, teamId, bundles, tip, internals.currentHash());
+    await publishMemberKems(ports, teamId, bundles, tip);
     // The floor just written, or the tip verified if that write was refused, as a transfer carries (review 055 A).
     internals.raiseRoots({ version: tip.version, hash: internals.currentHash() });
   }
@@ -291,6 +329,7 @@ export async function exportBundles(ports: AccountPorts, account: OpenAccount, t
     const tipHash = chain.hashes.get(tip.version)!;
     await recordVaultAnchor(ports, account.accountId, teamId, { version: tip.version, hash: tipHash });
     bundles = await maintainBundles(ports, account, teamId, bundles, tip, tipHash);
+    await publishMemberKems(ports, teamId, bundles, tip);
     return sealTransfer(
       suite,
       receiver,

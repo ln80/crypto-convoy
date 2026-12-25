@@ -155,6 +155,25 @@ export function createTeamKeyVersion(suite: Suite, input: NewTeamKeyVersion): Te
   return record;
 }
 
+/**
+ * Whether a version with this roster stays within the record size of §2, before anything is sealed:
+ * every value but the ids has a fixed size in its suite.
+ */
+export function versionFits(suite: Suite, input: Pick<NewTeamKeyVersion, "teamId" | "version" | "owners" | "createdAt" | "signer"> & { readonly roster: readonly Pick<RosterEntry, "accountId" | "memberKeysVersion">[] }): boolean {
+  const { nonce, tag, hash, signature } = suite.sizes;
+  const sealedTeamKey = new Uint8Array(rosterSealedSize(suite));
+  const record = teamKeyVersionToJson({
+    v: 1,
+    suite,
+    ...input,
+    prevHash: new Uint8Array(hash),
+    roster: input.roster.map((r) => ({ accountId: r.accountId, memberKeysVersion: r.memberKeysVersion, keysHash: new Uint8Array(HASH), sealedTeamKey })),
+    wrappedPreviousKey: input.version === 1 ? null : { nonce: new Uint8Array(nonce), ciphertext: new Uint8Array(KEY + tag) },
+    signature: new Uint8Array(signature),
+  });
+  return utf8(JSON.stringify(record)).length <= LIMITS.versionRecordBytes;
+}
+
 /** §8 steps 1–4 for one record: shape, version, context and its own signature. Chain rules are in team/chain. */
 export function parseTeamKeyVersion(json: unknown, expected: { teamId: string; version?: number }): TeamKeyVersion {
   const { header, fields } = readRecord(json, TEAM_KEY_VERSION, [

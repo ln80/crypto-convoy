@@ -17,6 +17,7 @@ const keyOf = (record: WireRecord): RecordKey => {
     case "team-key-version": return pick("teamId", "version") as RecordKey;
     case "item": return pick("teamId", "itemId") as RecordKey;
     case "inbox": return pick("teamId", "inboxId") as RecordKey;
+    case "member-kem":
     case "member-keys": return pick("teamId", "accountId", "memberKeysVersion") as RecordKey;
     case "account-key-wrap": return pick("accountId", "accountKeyVersion", "method") as RecordKey;
     default: throw new Error(type);
@@ -51,6 +52,16 @@ describe("server contract (§11)", () => {
     const { alice } = teamStore();
     await alice.commit([create(r["member-keys"])]);
     await expect(alice.commit([create(r["member-keys"])])).rejects.toEqual(conflict);
+  });
+
+  it("takes a member-kem once, from its account, for member keys that exist or come with it (§15.2)", async () => {
+    const { server, alice } = teamStore();
+    await expect(alice.commit([create(r["member-kem"])])).rejects.toEqual(conflict);
+    await expect(server.as("bob").commit([create(r["member-keys"]), create(r["member-kem"])])).rejects.toThrow();
+    await alice.commit([create(r["member-kem"]), create(r["member-keys"])]);
+    await expect(alice.commit([create(r["member-kem"])])).rejects.toEqual(conflict);
+    await expect(alice.commit([create({ ...r["member-kem"], memberKeysVersion: 2 })])).rejects.toEqual(conflict);
+    expect(await server.as("bob").list({ type: "member-kem", teamId: "team-1" })).toEqual([r["member-kem"]]);
   });
 
   it("accepts a new version only as current + 1", async () => {

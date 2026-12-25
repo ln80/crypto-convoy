@@ -54,7 +54,9 @@ function account(accountId: string, c: Case): MemberKeys[] {
 
 describe("SP-22: the reconcile plan never widens access outside its rule", () => {
   const selfArb = fc.constantFrom<"none" | "held" | "held-unproven" | "foreign">("none", "held", "held-unproven", "foreign");
-  test.prop([fc.array(caseArb, { minLength: 1, maxLength: 6 }), selfArb], { numRuns: 60 })("for any snapshot", (cases, selfRekey) => {
+  /** The post-quantum side (§15.3): absent with the setting off; `missing` picks the accounts with no key. */
+  const pqArb = fc.option(fc.record({ switched: fc.boolean(), fits: fc.boolean(), missing: fc.array(fc.nat(6), { maxLength: 2 }) }), { nil: undefined });
+  test.prop([fc.array(caseArb, { minLength: 1, maxLength: 6 }), selfArb, pqArb], { numRuns: 200 })("for any snapshot", (cases, selfRekey, pq) => {
     const ids = cases.map((_, i) => `acct-${i}`);
     const self = "self";
     const keys = new Map<string, readonly MemberKeys[]>();
@@ -72,8 +74,13 @@ describe("SP-22: the reconcile plan never widens access outside its rule", () =>
       keys.set(id, list);
       if (c.holds) holders.push({ accountId: id, memberKeysVersion: 1, keysHash: keysHash(list[0]!), teamKeyVersion: VERSION, signer });
     });
+    const without = new Set(pq?.missing.map((i) => ids[i]));
+    // A holder of a switched team has the key its version was sealed to: only newer keys can lack one.
+    const has = (k: MemberKeys) => !without.has(k.accountId) || (pq!.switched && k.memberKeysVersion === 1);
     const snapshot: MembershipSnapshot = {
+      ...(pq ? { postQuantum: { switched: pq.switched, fits: pq.fits, has } } : {}),
       version: VERSION,
+      suite: "cc1",
       owners: [self, ...ids.filter((_, i) => cases[i]!.owner)],
       ownerKeys: [signer],
       self,
@@ -92,6 +99,10 @@ describe("SP-22: the reconcile plan never widens access outside its rule", () =>
     expect(plan.remove).not.toContain(self);
     // The caller's own re-key: approved exactly when its session holds the keys and they are proven (D-47, review 063 A).
     expect(plan.approveRekeys.some((h) => h.accountId === self)).toBe(selfRekey === "held");
+    // A switch: never with anything else to do, back, too large, or with a holder it can't be sealed to.
+    const everyHolder = holders.every((h) => has(keys.get(h.accountId)![0]!));
+    expect(plan.switchSuite).toBe(pq !== undefined && !plan.rotate && !pq.switched && pq.fits && everyHolder);
+    if (pq?.switched) for (const h of plan.approveRekeys) expect(without.has(h.accountId)).toBe(false);
     if (selfRekey === "foreign" || selfRekey === "held-unproven") expect(plan.needsHuman).toContainEqual(expect.objectContaining({ accountId: self, reason: "owner-rekey" }));
     for (const { accountId } of plan.approveRekeys.filter((h) => h.accountId !== self)) {
       const c = cases[ids.indexOf(accountId)]!;

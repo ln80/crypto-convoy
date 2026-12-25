@@ -11,6 +11,7 @@ interface Entry {
 const IDENTITY: Record<RecordKey["type"], readonly string[]> = {
   "account-key-wrap": ["accountId", "accountKeyVersion", "method", "deviceId"],
   "member-keys": ["teamId", "accountId", "memberKeysVersion"],
+  "member-kem": ["teamId", "accountId", "memberKeysVersion"],
   "member-keys-wrap": ["accountId", "teamId", "memberKeysVersion", "accountKeyVersion"],
   "team-key-version": ["teamId", "version"],
   item: ["teamId", "itemId"],
@@ -216,6 +217,15 @@ export class MemoryRecordStore {
                 .map((k) => k["memberKeysVersion"] as number),
             );
             if (memberKeysVersion !== newest + 1) throw conflict("member keys version must be the newest + 1");
+          }
+          if (op.key.type === "member-kem") {
+            // §15.2: by its account, and only for member keys that exist or come in this batch: junk
+            // written ahead of the next keys would make every re-key fail.
+            const { teamId, accountId, memberKeysVersion } = op.key;
+            if (accountId !== caller) throw new Forbidden("member keys of another account");
+            const keys: RecordKey = { type: "member-keys", teamId, accountId, memberKeysVersion };
+            const inBatch = ops.some((o) => o.op === "create" && keyString(o.key) === keyString(keys));
+            if (!live.has(keyString(keys)) && !inBatch) throw conflict("member-kem without its member keys");
           }
           if (op.key.type === "item" || op.key.type === "inbox") {
             atCurrentVersion.push({ teamId: op.key.teamId, version: op.record["teamKeyVersion"] });

@@ -6,6 +6,10 @@ import { callPort } from "../ports.js";
 import { checkId } from "../encoding/json.js";
 import { encodeInvite } from "../encoding/link.js";
 import { keysHash, parseListedMemberKeys, signTicket, type MemberKeys } from "../records/member-keys.js";
+import { listedMemberKem, type MemberKem } from "../records/member-kem.js";
+import { versionFits, type TeamKeyVersion } from "../records/team-key-version.js";
+import { POST_QUANTUM_SUITE } from "../suites/registry.js";
+import type { Suite } from "../suites/suite.js";
 import type { Holder } from "./access.js";
 import { commitTeam } from "./context.js";
 import {
@@ -104,7 +108,9 @@ export class TeamOwner {
   /**
    * Does what needs no human judgement (§6.9, SP-22): rotates out holders no longer active
    * (never owners), and approves recovery-proven re-keys of members who aren't owners. Never
-   * widens access otherwise and never changes the owner list. Run it at every owner session.
+   * widens access otherwise and never changes the owner list. With `postQuantum` on and nothing else
+   * to do, it moves the team to the post-quantum suite once every holder has a key (§15.3), changing
+   * nobody's access. Run it at every owner session.
    * Throws `NOT_AN_OWNER`, `STALE_VERSION` (twice in a row), `TRUST_FAILURE`.
    */
   async reconcile(activeAccountIds: readonly string[], options: ReconcileOptions = {}): Promise<ReconcileReport> {
@@ -112,7 +118,7 @@ export class TeamOwner {
       this.#core.ownerSigner();
       const snapshot = await this.#snapshot(activeAccountIds);
       const plan = planReconcile(snapshot);
-      if (options.dryRun) return report(plan, true, plan.rotate ? snapshot.version + 1 : undefined);
+      if (options.dryRun) return report(plan, true, plan.rotate || plan.switchSuite ? snapshot.version + 1 : undefined);
       try {
         return await this.#apply(snapshot, plan);
       } catch (error) {
@@ -172,10 +178,10 @@ export class TeamOwner {
   }
 
   async #apply(snapshot: MembershipSnapshot, plan: ReconcilePlan): Promise<ReconcileReport> {
-    if (!plan.rotate) return report(plan, false, undefined);
+    if (!plan.rotate && !plan.switchSuite) return report(plan, false, undefined);
     const keep = snapshot.holders.map((h) => h.accountId).filter((id) => !plan.remove.includes(id));
     // Keys published since the plan drop their approval, never the rest of the rotation (D-64).
-    const done = await this.#rotate({ keep, approve: plan.approveRekeys }, undefined, { removals: plan.remove.length });
+    const done = await this.#rotate({ keep, approve: plan.approveRekeys }, undefined, { removals: plan.remove.length, switchSuite: plan.switchSuite });
     if (!done) return report({ ...plan, approveRekeys: [] }, false, undefined);
     const approveRekeys = plan.approveRekeys.filter((h) => !done.dropped.includes(h.accountId));
     return report({ ...plan, approveRekeys }, false, done.version);
@@ -228,6 +234,34 @@ export class TeamOwner {
     list.sort((a, b) => a.memberKeysVersion - b.memberKeysVersion);
     if (list.some((k, i) => i > 0 && k.memberKeysVersion === list[i - 1]!.memberKeysVersion)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
     return list;
+  }
+
+  /**
+   * The team's valid post-quantum keys, by member keys (§15.2), when a rotation or an overview needs
+   * them: with `postQuantum` on, or in a switched team. Undefined otherwise, and nothing is asked.
+   */
+  async #memberKems(current: TeamKeyVersion): Promise<((keys: MemberKeys) => MemberKem | undefined) | undefined> {
+    const { ports, teamId } = this.#core;
+    if (!ports.settings.postQuantum && !current.suite.kem) return undefined;
+    const jsons = await callPort(() => ports.store.list({ type: "member-kem", teamId }));
+    const checked = new Map<MemberKeys, MemberKem | undefined>();
+    return (keys) => {
+      if (!checked.has(keys)) checked.set(keys, listedMemberKem(jsons, keys));
+      return checked.get(keys);
+    };
+  }
+
+  /** The suite of the next version (§15.3): never back once switched, and never a mixed roster. */
+  #versionSuite(current: TeamKeyVersion, recipients: readonly Recipient[], owners: TeamKeyVersion["owners"], createdAt: number): Suite {
+    const { suite, settings } = this.#core.ports;
+    if (current.suite.kem) return current.suite;
+    if (!settings.postQuantum || recipients.some((r) => !r.kemPublicKey)) return suite;
+    return this.#fits(current, recipients, owners, createdAt) ? POST_QUANTUM_SUITE : suite;
+  }
+
+  #fits(current: TeamKeyVersion, roster: readonly Pick<Holder, "accountId" | "memberKeysVersion">[], owners: TeamKeyVersion["owners"], createdAt: number): boolean {
+    const { teamId, version } = current;
+    return versionFits(POST_QUANTUM_SUITE, { teamId, version: version + 1, owners, roster, createdAt, signer: this.#core.ownerSigner().ref });
   }
 
   /**
@@ -290,7 +324,12 @@ export class TeamOwner {
         .map((own) => own.memberKeysVersion),
     );
 
+    const kemOf = await this.#memberKems(current);
+    const switched = current.suite.kem !== undefined;
+    const fits = () => this.#fits(current, holders, current.owners, core.ports.clock.now());
     return {
+      suite: current.suite.id,
+      ...(kemOf ? { postQuantum: { switched, fits: switched || fits(), has: (k: MemberKeys) => kemOf(k) !== undefined } } : {}),
       version: current.version,
       owners: current.owners.map((o) => o.accountId),
       ownerKeys: current.owners,
@@ -304,12 +343,14 @@ export class TeamOwner {
   }
 
   /** One set of keys per account: approved newest keys, or the keys it holds (§6.6 step 2). */
-  async #recipients(holders: readonly Holder[], options: RotationOptions, dropStale: boolean): Promise<{ recipients: Recipient[]; dropped: string[] }> {
+  async #recipients(current: TeamKeyVersion, holders: readonly Holder[], options: RotationOptions, dropStale: boolean): Promise<{ recipients: Recipient[]; dropped: string[] }> {
     const { suite } = this.#core.ports;
     // One listing of the team's keys, read here, after the rotation's catch-up, never an overview's: the
     // freshness check below needs what is published now (D-55, D-64, review 079 B). The rosters down to
     // version 1 are read once per rotation, and only if something is approved.
     const published = await this.#allKeys();
+    const kemOf = await this.#memberKems(current);
+    const switched = current.suite.kem !== undefined;
     let heldVersions: Promise<Map<string, number>> | undefined;
     const held = () => (heldVersions ??= this.#heldVersions());
     // Approved keys: a holder's replacement, or a new member (§6.5). For reconcile, keys no longer the
@@ -323,6 +364,12 @@ export class TeamOwner {
         // rotation, not only in reconcile: keys someone published under the caller's account would
         // take its owner key and its access (review 052 A).
         if (keys.accountId === this.#core.accountId && !this.#holdsOwn(keys)) throw trustFailure("key_mismatch");
+        // Nothing to seal a switched team's key to: the account publishes one when it opens the team (§15.3).
+        if (switched && !kemOf?.(keys)) {
+          if (!dropStale) throw malformed();
+          dropped.push(handle.accountId);
+          continue;
+        }
         approved.push(keys);
       } catch (error) {
         if (!dropStale || !isConvoyError(error, "STALE_VERSION")) throw error;
@@ -340,9 +387,12 @@ export class TeamOwner {
       // The keys held, resolved from their published record and checked against the pinned hash.
       const keys = published.get(accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
       if (!keys || !suite.equal(keysHash(keys), holder.keysHash)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
-      recipients.push(recipientFromKeys(keys));
+      const kem = kemOf?.(keys);
+      // The current version was sealed to one, so the server is hiding it (§15.3).
+      if (switched && !kem) throw this.#core.markUnverified(trustFailure("key_mismatch"));
+      recipients.push(recipientFromKeys(keys, kem));
     }
-    for (const keys of approved) recipients.push(recipientFromKeys(keys));
+    for (const keys of approved) recipients.push(recipientFromKeys(keys, kemOf?.(keys)));
     return { recipients, dropped };
   }
 
@@ -350,7 +400,7 @@ export class TeamOwner {
   async #rotate(
     options: RotationOptions,
     newOwners: readonly string[] | undefined,
-    reconcile?: { removals: number },
+    reconcile?: { removals: number; switchSuite: boolean },
   ): Promise<{ version: number; recipients: string[]; dropped: string[] } | null> {
     const core = this.#core;
     // Built on the newest version this device verified, never below it (review 059 B): one another
@@ -366,9 +416,13 @@ export class TeamOwner {
     // A caller's mistake, refused before anything is built: every owner must receive the new version (§6.7, §9).
     const receiving = (id: string) => kept.some((h) => h.accountId === id) || (options.approve ?? []).some((a) => a.accountId === id);
     if (owners.some((id) => !receiving(id))) throw malformed();
-    const { recipients, dropped } = await this.#recipients(kept, options, reconcile !== undefined);
-    // Nothing left to do once every approval was dropped and nothing is removed: no version is written (D-64).
-    if (reconcile && reconcile.removals === 0 && dropped.length === (options.approve ?? []).length) return null;
+    const { recipients, dropped } = await this.#recipients(current, kept, options, reconcile !== undefined);
+    const ownerRefs = recipients.filter((r) => owners.includes(r.accountId));
+    const versionSuite = this.#versionSuite(current, recipients, ownerRefs, core.ports.clock.now());
+    const switching = reconcile?.switchSuite === true && versionSuite !== current.suite;
+    // Nothing left to do once every approval was dropped, nothing is removed and the team can't switch:
+    // no version is written (D-64).
+    if (reconcile && reconcile.removals === 0 && dropped.length === (options.approve ?? []).length && !switching) return null;
 
     const { suite } = core.ports;
     const nextKey = suite.randomBytes(suite.sizes.key);
@@ -376,7 +430,7 @@ export class TeamOwner {
     const written = current.version + 1;
     let hash: Uint8Array;
     try {
-      const version = versionOp(core.ports, current, core.currentHash(), currentKey, nextKey, owners, recipients, signer);
+      const version = versionOp(core.ports, versionSuite, current, core.currentHash(), currentKey, nextKey, owners, recipients, signer);
       hash = version.hash;
       // Whatever the store answers from here, nothing is written below this version (review 076 B, 077 B).
       core.setWriteFloor(written);
