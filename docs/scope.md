@@ -171,4 +171,4 @@ Measured on the in-memory store (review 079), for planning:
 - Guaranteeing that the server delivers honest code. This is the integration's responsibility.
 - Real-time messaging semantics (per-message forward secrecy, as in Signal or MLS). The library protects stored items.
 - Separate encryption boundaries inside a team. All items of a team share its team key.
-- Post-quantum security in v1. Records name their algorithms, so a later suite can add it (TH-32).
+- Post-quantum security in v1. Records name their algorithms, so a later suite can add it: one is drafted, not released (TH-32, D-72).

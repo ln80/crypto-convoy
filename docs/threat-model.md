@@ -254,7 +254,7 @@ Attack: stores today's records and breaks X25519 later with a large quantum comp
 
 Impact: sealed team keys and inbox submissions recorded today become readable later.
 
-Disposition: accepted in v1. Every record names its algorithm suite (SP-17), so a later suite can add a post-quantum key exchange without changing the rest of the protocol.
+Disposition: accepted in v1. Every record names its algorithm suite (SP-17), so a later suite can add a post-quantum key exchange without changing the rest of the protocol. One is drafted, not released (D-72, §15); for teams that switch to it, SP-28 states what it protects and its Limits.
 
 ### TH-38: Split view
 
@@ -402,7 +402,7 @@ Attack: extracts a member's private keys for one team.
 
 Impact: the attacker can open every team key version given to that member, and sign as that member.
 
-Disposition: mitigated by SP-12: the member gets new keys, approved by an owner in a rotation, so the old keys open nothing new; only the recovery key, never stored, can vouch for the replacement (SP-23). Past versions are accepted as lost. Accepted: a proven re-key the attacker copied while it was pending, with a server hiding the re-key that replaces it, is approved, after `secureAccount` too; nothing reports it until the server lists the newer keys (SP-22, review 065 A, 067 A).
+Disposition: mitigated by SP-12: the member gets new keys, approved by an owner in a rotation, so the old keys open nothing new; only the recovery key, never stored, can vouch for the replacement (SP-23). Past versions are accepted as lost. Accepted: a proven re-key the attacker copied while it was pending, with a server hiding the re-key that replaces it, is approved, after `secureAccount` too; nothing reports it until the server lists the newer keys (SP-22, review 065 A, 067 A). In the post-quantum draft (§15.2), an attacker who also has the account's session can publish their own `member-kem` for the copied keys before the account does: they read nothing more, but once the team switches the account can't open it until it makes new keys. `foreign-member-keys` reports it, with `postQuantum` on (review 095 C).
 
 ### TH-19: One team's compromise spreads to the user's other teams
 

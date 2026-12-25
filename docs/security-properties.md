@@ -53,6 +53,7 @@ Developers, testers, reviewers, auditors.
 | SP-25 | An open vault alone can't change the account's credentials |
 | SP-26 | A session can't destroy an account's private records |
 | SP-27 | A destroyed share's link opens nothing |
+| SP-28 | A quantum computer can't open what a switched team stored (deferred, D-72) |
 
 ---
 
@@ -137,6 +138,29 @@ Verification:
 - `test/vectors/share.v1.json`, replayed by `test/compatibility/share.vectors.test.ts`.
 
 Related threats: TH-23.
+
+### SP-28: A quantum computer can't open what a switched team stored
+
+Property: take everything the server stores for a team, recorded for as long as one likes, and break every X25519 and Ed25519 key in it later. The team key versions written in the post-quantum suite (§15) still don't open, nor do the items and shares written under them, nor the submissions to inboxes of that suite.
+
+Limits:
+- Nothing recorded in `cc1` is covered: earlier versions, their items and shares, and `cc1` inboxes, in a switched team too. For an old secret that matters, change the secret itself.
+- For an account with a PIN, it holds only if no copy of its PIN wrap leaves the server unencrypted (§15.5). A copy taken earlier, or served to someone with the account's session, leads to the account key and so to its teams.
+- It says nothing about an attacker who has the quantum computer **now** and acts live: signatures are still Ed25519, so they could forge an owner's rotation.
+- What a client sends while it still stands on a `cc1` version is recorded in `cc1`, even when the write is refused because the team switched meanwhile: the retry stores the item under the new version with the same item key (§7.1), so the refused record still opens it. A malicious server can cause it for a client it keeps on the older version. The same mechanism as SP-06's "Writes refused as stale". Inboxes draw a new key each time.
+- Someone with the account's session can delay the switch too, by writing a wrong `member-kem` for keys that have none: the vault reports it with the setting on (`foreign-member-keys`), and new member keys replace it.
+- A malicious server can delay the switch by hiding a `member-kem` record, or show a client with no later anchor the chain before it (SP-07 Limit). The team then writes in `cc1`, and the overview says so.
+- A recorded transfer (§3.8) isn't covered, nor is traffic recorded in transit, which TLS protects.
+
+Assumptions: AS-01, read as including X-Wing: ML-KEM-768 holds. The integration's duties of §15.5.
+
+Status: deferred until the suite is frozen and released (D-72, plan 047). Not claimed by released versions.
+
+Verification:
+- `test/security/post-quantum.test.ts`: an attacker with every record the server stores and every X25519 secret key opens the `cc1` past, and nothing written since the switch; the same attacker opens all of a team that never switched. The switch, its refusals, and inboxes, against a hostile server and session.
+- `formal/post-quantum.spthy`: lemmas `recorded_team_key_stays_secret`, `recorded_submission_stays_secret`, with every X25519 key public and Ed25519 breakable; and the accepted attacks `attack_TH32_recorded_cc1`, `attack_live_forged_member_kem` (Tamarin, `npm run check:formal`, plan 047).
+
+Related threats: TH-32.
 
 ## Integrity and authenticity
 

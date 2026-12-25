@@ -1,7 +1,8 @@
 /**
  * A suite's label prefix binds everything made in it (§1, review 059 G): with a second suite, a
  * server changing a record's `suite` must make it fail. SP-17's relabelling half; a copy of cc1
- * with another prefix stands for the second suite, since only cc1 exists.
+ * with another prefix stands for the second suite, so only the prefix differs. The post-quantum
+ * suite's own relabelled records are in its vectors.
  */
 import { describe, expect, it } from "vitest";
 import { partRefKey } from "../../src/blocks/part-ref.js";

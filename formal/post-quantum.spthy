@@ -1,0 +1,205 @@
+theory PostQuantum
+begin
+
+/*
+ * A team that switches to the post-quantum suite (protocol §15, SP-28, TH-32), against an attacker
+ * who recorded everything and has a quantum computer: every X25519 secret key is public from the
+ * start, and any Ed25519 key can be broken at any time.
+ *
+ * Abstractions (formal/README.md):
+ * - An X-Wing seal is ideal public-key encryption to a key of its own (AS-01 read with ML-KEM-768):
+ *   the model gives the attacker the X25519 half everywhere, so it says what is left when only
+ *   ML-KEM holds. A cc1 seal is the same to the account's X25519 key, which the attacker has.
+ * - A signing key is derived from its seed, as Ed25519 does, and so is the X-Wing secret (§15.2).
+ *   Breaking Ed25519 (Break_sig) gives the first, never the seed.
+ * - member-kem records come from the server: an owner takes any key signed by the account's
+ *   signing key (§15.2). The accounts' keys themselves are in an authentic registry (AS-06), and
+ *   owner signatures on versions aren't modelled: chain.spthy has them, and here versions are the
+ *   honest owner's, recorded.
+ * - Two versions of a team at most, in every order of suites, two roster entries each. Wraps and links are ideal symmetric encryption.
+ *
+ * Mutations (scripts/check-formal.mjs):
+ * - MUT_GO_BACK: a rotation of a switched team may write a cc1 version.
+ * - MUT_MIXED: the first post-quantum version seals to a member's X25519 key when it has no other.
+ * - MUT_NO_KEM_CHECK: the owner takes a member-kem without checking its signature.
+ * - MUT_KEM_FROM_SIGNING_KEY: the X-Wing secret comes from the signing key, not its seed.
+ * - MUT_NO_LINK_CHECK: a sender takes the served inbox key without comparing it with the link's hash.
+ */
+
+builtins: asymmetric-encryption, symmetric-encryption, signing, hashing
+
+restriction OneRegistration:
+  "All a #i #j. Registered(a) @ #i & Registered(a) @ #j ==> #i = #j"
+
+// §4.2: an account's keys. The X25519 secret goes out at once: the quantum computer.
+rule Register:
+  let sk = h(<'ed25519', ~seed>)
+  in
+  [ Fr(~seed), Fr(~x) ]
+  --[ Registered($A) ]->
+  [ !Seed($A, ~seed), !Keys($A, pk(~x), sk), Out(<$A, pk(~x), pk(sk), ~x>) ]
+
+// The bundle itself leaks: a stolen device, a removed member's own copy (A4, A5, A7).
+rule Reveal_seed:
+  [ !Seed($A, ~seed) ] --[ RevealSeed($A) ]-> [ Out(~seed) ]
+
+// Ed25519 broken: the signing key, not the seed it is hashed from.
+rule Break_sig:
+  [ !Seed($A, ~seed) ] --[ BreakSig($A) ]-> [ Out(h(<'ed25519', ~seed>)) ]
+
+// §15.2: a member publishes the key of its bundle for a team.
+#ifdef MUT_KEM_FROM_SIGNING_KEY
+rule Publish_member_kem:
+  let sk = h(<'ed25519', ~seed>)
+      dk = h(<'member-kem-seed', sk, ~t, $A>)
+  in
+  [ !Seed($A, ~seed), !Team(~t) ]
+  --[ Published($A, ~t, dk) ]->
+  [ !Kem($A, ~t, dk), Out(<pk(dk), sign(<'member-kem', ~t, $A, pk(dk)>, sk)>) ]
+#else
+rule Publish_member_kem:
+  let sk = h(<'ed25519', ~seed>)
+      dk = h(<'member-kem-seed', ~seed, ~t, $A>)
+  in
+  [ !Seed($A, ~seed), !Team(~t) ]
+  --[ Published($A, ~t, dk) ]->
+  [ !Kem($A, ~t, dk), Out(<pk(dk), sign(<'member-kem', ~t, $A, pk(dk)>, sk)>) ]
+#endif
+
+rule New_team:
+  [ Fr(~t) ] --> [ !Team(~t), Start(~t), Out(~t) ]
+
+// §6.3, setting off: version 1 in cc1. `Tip('one', …)`: one rotation left; 'end': none.
+rule Create_cc1:
+  let rec = <aenc(<'roster-seal', ~t, ~tk>, pk(xO)), aenc(<'roster-seal', ~t, ~tk>, pk(xB))>
+  in
+  [ Start(~t), Fr(~tk), !Keys($O, pk(xO), sO), !Keys($B, pk(xB), sB) ]
+  --[ Cc1Version(~t, ~tk, $O, $B) ]->
+  [ Tip('one', 'cc1', ~t, ~tk), Out(rec) ]
+
+// §15.3, setting on: version 1 in the suite, sealed to the keys the server gives.
+rule Create_pq:
+  let rec = <aenc(<'roster-seal', ~t, ~tk>, pk(kO)), aenc(<'roster-seal', ~t, ~tk>, pk(kB))>
+  in
+  [ Start(~t), Fr(~tk), !Keys($O, pk(xO), sO), !Keys($B, pk(xB), sB)
+  , In(<sign(<'member-kem', ~t, $O, pk(kO)>, sO), sign(<'member-kem', ~t, $B, pk(kB)>, sB), pk(kO), pk(kB)>) ]
+  --[ PqVersion(~t, ~tk, $O, $B), Sealed($O, ~t, kO), Sealed($B, ~t, kB) ]->
+  [ Tip('one', 'pq', ~t, ~tk), !PqKey(~t, ~tk), Out(rec) ]
+
+rule Rotate_cc1:
+  let rec = <aenc(<'roster-seal', ~t, ~tk>, pk(xO)), aenc(<'roster-seal', ~t, ~tk>, pk(xB)), senc(<'team-key-link', ~t, ~ptk>, ~tk)>
+  in
+  [ Tip('one', 'cc1', ~t, ~ptk), Fr(~tk), !Keys($O, pk(xO), sO), !Keys($B, pk(xB), sB) ]
+  --[ Cc1Version(~t, ~tk, $O, $B) ]->
+  [ Tip('end', 'cc1', ~t, ~tk), Out(rec) ]
+
+// §15.3: a version in the suite, from either suite: every recipient's key, as the server gives it,
+// signed by that recipient.
+#ifdef MUT_NO_KEM_CHECK
+rule Rotate_pq:
+  let rec = <aenc(<'roster-seal', ~t, ~tk>, pk(kO)), aenc(<'roster-seal', ~t, ~tk>, pk(kB)), senc(<'team-key-link', ~t, ~ptk>, ~tk)>
+  in
+  [ Tip('one', suite, ~t, ~ptk), Fr(~tk), !Keys($O, pk(xO), sO), !Keys($B, pk(xB), sB), In(<pk(kO), pk(kB)>) ]
+  --[ PqVersion(~t, ~tk, $O, $B) ]->
+  [ Tip('end', 'pq', ~t, ~tk), !PqKey(~t, ~tk), Out(rec) ]
+#else
+rule Rotate_pq:
+  let rec = <aenc(<'roster-seal', ~t, ~tk>, pk(kO)), aenc(<'roster-seal', ~t, ~tk>, pk(kB)), senc(<'team-key-link', ~t, ~ptk>, ~tk)>
+  in
+  [ Tip('one', suite, ~t, ~ptk), Fr(~tk), !Keys($O, pk(xO), sO), !Keys($B, pk(xB), sB)
+  , In(<sign(<'member-kem', ~t, $O, pk(kO)>, sO), sign(<'member-kem', ~t, $B, pk(kB)>, sB), pk(kO), pk(kB)>) ]
+  --[ PqVersion(~t, ~tk, $O, $B), Sealed($O, ~t, kO), Sealed($B, ~t, kB), Switched(suite) ]->
+  [ Tip('end', 'pq', ~t, ~tk), !PqKey(~t, ~tk), Out(rec) ]
+#endif
+
+#ifdef MUT_GO_BACK
+rule Rotate_back:
+  let rec = <aenc(<'roster-seal', ~t, ~tk>, pk(xO)), aenc(<'roster-seal', ~t, ~tk>, pk(xB)), senc(<'team-key-link', ~t, ~ptk>, ~tk)>
+  in
+  [ Tip('one', 'pq', ~t, ~ptk), Fr(~tk), !Keys($O, pk(xO), sO), !Keys($B, pk(xB), sB) ]
+  --[ Cc1Version(~t, ~tk, $O, $B) ]->
+  [ Tip('end', 'cc1', ~t, ~tk), Out(rec) ]
+#endif
+
+#ifdef MUT_MIXED
+rule Rotate_mixed:
+  let rec = <aenc(<'roster-seal', ~t, ~tk>, pk(kO)), aenc(<'roster-seal', ~t, ~tk>, pk(xB)), senc(<'team-key-link', ~t, ~ptk>, ~tk)>
+  in
+  [ Tip('one', 'cc1', ~t, ~ptk), Fr(~tk), !Keys($O, pk(xO), sO), !Keys($B, pk(xB), sB)
+  , In(<sign(<'member-kem', ~t, $O, pk(kO)>, sO), pk(kO)>) ]
+  --[ PqVersion(~t, ~tk, $O, $B) ]->
+  [ Tip('end', 'pq', ~t, ~tk), !PqKey(~t, ~tk), Out(rec) ]
+#endif
+
+// A member opens the version with the key derived from its bundle.
+rule Open_pq:
+  [ !Kem($A, ~t, dk), !PqKey(~t, ~tk), In(aenc(<'roster-seal', ~t, ~tk>, pk(dk))) ]
+  --[ Opened($A, ~t, ~tk) ]-> [ ]
+
+// §15.4: an inbox under a version of the suite; its link, given out of band, carries the key's hash.
+rule Create_inbox:
+  [ !PqKey(~t, ~tk), Fr(~dk) ]
+  --[ Inbox(~t, ~dk) ]->
+  [ !InboxLink(~t, ~tk, h(<'inbox-public-key', pk(~dk)>)), Out(<pk(~dk), senc(<'inbox-key', ~t, ~dk>, ~tk)>) ]
+
+// §15.4: the sender seals to the served key if its hash is the link's.
+#ifdef MUT_NO_LINK_CHECK
+rule Submit:
+  [ !InboxLink(~t, ~tk, link), In(pk(k)), Fr(~ck) ]
+  --[ Submitted(~t, ~tk, ~ck) ]->
+  [ Out(aenc(<'submission', ~t, ~ck>, pk(k))) ]
+#else
+rule Submit:
+  [ !InboxLink(~t, ~tk, h(<'inbox-public-key', pk(k)>)), In(pk(k)), Fr(~ck) ]
+  --[ Submitted(~t, ~tk, ~ck) ]->
+  [ Out(aenc(<'submission', ~t, ~ck>, pk(k))) ]
+#endif
+
+// Helper, §15.2: an X-Wing secret is known only with the bundle's seed: never from the broken
+// signing key derived from the same seed.
+lemma kem_secret_needs_the_seed [reuse]:
+  "All a t dk #i #j. Published(a, t, dk) @ #i & K(dk) @ #j ==> Ex #r. RevealSeed(a) @ #r"
+
+// Helper, §15.2: a version is sealed to a key its account published, unless someone could sign for it before.
+lemma sealed_keys_are_published [reuse]:
+  "All a t k #i. Sealed(a, t, k) @ #i
+     ==> (Ex #p. Published(a, t, k) @ #p & #p < #i) | (Ex #r. BreakSig(a) @ #r & #r < #i) | (Ex #r. RevealSeed(a) @ #r & #r < #i)"
+
+// A cc1 team switches and a member opens the new version, nothing broken but X25519.
+lemma executable:
+  exists-trace
+  "Ex t tk o b #i #j. PqVersion(t, tk, o, b) @ #i & Switched('cc1') @ #i & Opened(b, t, tk) @ #j
+     & not (o = b) & not (Ex x #r. RevealSeed(x) @ #r) & not (Ex x #r. BreakSig(x) @ #r)"
+
+// SP-28: with every X25519 key public, a post-quantum version's key is learned only from the seed of
+// an account rostered at that version or a later one, or by whoever could sign for such an account
+// before the version was sealed (a live forgery, SP-28 Limit). Breaking Ed25519 later gives nothing.
+lemma recorded_team_key_stays_secret [reuse]:
+  "All t tk o b #i #j. PqVersion(t, tk, o, b) @ #i & K(tk) @ #j
+     ==> (Ex tk2 o2 b2 a #k #r. PqVersion(t, tk2, o2, b2) @ #k & (#i = #k | #i < #k)
+            & RevealSeed(a) @ #r & (a = o2 | a = b2))
+       | (Ex tk2 o2 b2 a #k #r. PqVersion(t, tk2, o2, b2) @ #k & (#i = #k | #i < #k)
+            & BreakSig(a) @ #r & #r < #k & (a = o2 | a = b2))"
+
+// SP-28, SP-14: the same for what a sender submitted to an inbox of the suite, whatever key the server served.
+lemma recorded_submission_stays_secret:
+  "All t tk ck #i #j. Submitted(t, tk, ck) @ #i & K(ck) @ #j
+     ==> (Ex tk2 o2 b2 a #k #r. PqVersion(t, tk2, o2, b2) @ #k
+            & RevealSeed(a) @ #r & (a = o2 | a = b2))
+       | (Ex tk2 o2 b2 a #k #r. PqVersion(t, tk2, o2, b2) @ #k
+            & BreakSig(a) @ #r & #r < #k & (a = o2 | a = b2))"
+
+// TH-32, accepted for cc1: a recorded cc1 version opens with nothing else broken.
+lemma attack_TH32_recorded_cc1:
+  exists-trace
+  "Ex t tk o b #i #j. Cc1Version(t, tk, o, b) @ #i & K(tk) @ #j
+     & not (Ex x #r. RevealSeed(x) @ #r) & not (Ex x #r. BreakSig(x) @ #r)"
+
+// SP-28 Limit, accepted: Ed25519 broken live, before the rotation, puts the attacker's key in the roster
+// (the smallest case: one account in both slots, a team that starts in the suite).
+lemma attack_live_forged_member_kem:
+  exists-trace
+  "Ex t tk o k #r #m #i #j. BreakSig(o) @ #r & K(k) @ #m & #m < #i & Sealed(o, t, k) @ #i & PqVersion(t, tk, o, o) @ #i & K(tk) @ #j & #r < #i
+     & not (Ex x #s. RevealSeed(x) @ #s) & not (Ex x #s. Switched(x) @ #s) & not (Ex x y z #s. Published(x, y, z) @ #s)"
+
+end

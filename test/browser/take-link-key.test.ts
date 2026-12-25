@@ -38,6 +38,23 @@ describe("takeLinkKey", () => {
     expect(b.calls).toEqual([[{ page: 1 }, "", "https://app.example/s"]]);
   });
 
+  it("with kind inbox, takes a public key or the hash of one (§15.4), which no other page does", () => {
+    const hash = "3" + key.slice(1);
+    for (const value of [key, hash]) {
+      const b = browser(`https://app.example/i/inbox-1#${value}`);
+      expect(takeLinkKey({ ...b, kind: "inbox" })).toBe(value);
+      expect(b.calls).toHaveLength(1);
+    }
+    for (const [value, kind, code] of [
+      [hash, undefined, "UNSUPPORTED_VERSION"], [hash, "share", "UNSUPPORTED_VERSION"],
+      ["2" + key.slice(1), "inbox", "UNSUPPORTED_VERSION"], ["3abc", "inbox", "MALFORMED_RECORD"],
+    ] as const) {
+      const b = browser(`https://app.example/i/inbox-1#${value}`);
+      expect(() => takeLinkKey({ ...b, ...(kind ? { kind } : {}), keep: true })).toThrow(expect.objectContaining({ code }));
+      expect(b.calls).toHaveLength(1);
+    }
+  });
+
   it("with kind share, takes a share's secret (D-71), kept or not", () => {
     const secret = "2" + key.slice(1);
     const b = browser(`https://app.example/s/share-1#${secret}`);

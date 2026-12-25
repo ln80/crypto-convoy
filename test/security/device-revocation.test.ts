@@ -64,7 +64,7 @@ describe("SP-10 Limit: revocation alone doesn't evict copied keys; the full reme
 
     // Revocation alone: the copied member keys still open a version granted afterwards.
     const { version: revoked } = await aliceTeam.owner().rotate({ keep: ["bob"] });
-    expect((await accessOf(bob.store, "bob", revoked))!.open(stolenBundle.pairs.encryption)).toHaveLength(32);
+    expect((await accessOf(bob.store, "bob", revoked))!.open(stolenBundle)).toHaveLength(32);
 
     // The full remedy (D-21).
     await bob.vault.rotate({ phrase: bob.recoveryPhrase, newPin: bob.pin });
@@ -73,7 +73,7 @@ describe("SP-10 Limit: revocation alone doesn't evict copied keys; the full reme
 
     const after = (await accessOf(bob.store, "bob", version))!;
     expect(after.memberKeysVersion).toBe(2);
-    expect(() => after.open(stolenBundle.pairs.encryption)).toThrow(code("DECRYPTION_FAILED"));
+    expect(() => after.open(stolenBundle)).toThrow(code("DECRYPTION_FAILED"));
     const wraps = await bob.store.list({ type: "member-keys-wrap", accountId: "bob", accountKeyVersion: 2 });
     expect(wraps.length).toBeGreaterThan(0);
     expect(Buffer.from(stolenAccountKey).equals(Buffer.from(vaultInternals(bob.vault).account().key))).toBe(false);

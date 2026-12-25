@@ -10,11 +10,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Vault } from "../../src/account/vault.js";
 import { isConvoyError } from "../../src/errors.js";
+import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { createTeamKeyReceiver } from "../../src/team/receiver.js";
 import { ContentStore } from "../support/content-store.js";
-import { world } from "../support/fixtures.js";
-import { outsider } from "../support/link-client.js";
+import { FAST, POST_QUANTUM, world } from "../support/fixtures.js";
+import { outsider, servedKey } from "../support/link-client.js";
 import { encryptItemPart, sealItem } from "../../src/records/item.js";
 import { openedItem } from "../../src/content/items.js";
 import { forgeMemberKeys, strangerKeys, unguardedSuite } from "../support/forge.js";
@@ -40,9 +41,14 @@ const tried: string[] = [];
 const used: string[] = [];
 
 beforeAll(() => {
-  const methods = cc1 as unknown as Record<string, (...args: unknown[]) => unknown>;
-  for (const [name, keyOf] of Object.entries(KEYED)) {
-    const original = methods[name]!.bind(cc1);
+  // Both suites: the post-quantum one copies cc1's functions, so a spy on cc1 alone misses its calls.
+  const watched = [
+    ...[cc1, cc1Xwing].flatMap((suite) => Object.entries(KEYED).map(([name, keyOf]) => ({ target: suite as object, name, keyOf }))),
+    { target: cc1Xwing.kem! as object, name: "decapsulate", keyOf: (a: unknown[]) => a[0] as Uint8Array },
+  ];
+  for (const { target, name, keyOf } of watched) {
+    const methods = target as Record<string, (...args: unknown[]) => unknown>;
+    const original = methods[name]!.bind(target);
     vi.spyOn(methods, name).mockImplementation((...args: unknown[]) => {
       const zero = cc1.isZero(keyOf(args));
       if (zero) tried.push(name);
@@ -172,6 +178,27 @@ describe("SP-01: no primitive runs on a key wiped during the call (plan 040)", (
       const record = { ...forgeMemberKeys("alice", 2, strangerKeys()), teamId: "base" };
       await a.store.commit([{ op: "create", key: { type: "member-keys", teamId: "base", accountId: "alice", memberKeysVersion: 2 }, record }]);
     };
+
+    it("publishing a post-quantum key, opening or exporting a cc1 team (§15.2)", async () => {
+      const w = world({ budget: 10_000, settings: FAST });
+      const first = await w.account("alice", PIN);
+      await first.vault.createTeam("base");
+      const a = await w.device("alice", { settings: POST_QUANTUM });
+      await a.vault.unlockWithPin(PIN);
+      // Refused each time, so every run tries again.
+      let tries = 0;
+      a.store.onCommit((ops) => {
+        if (ops.some((op) => "key" in op && op.key.type === "member-kem")) {
+          tries++;
+          throw new Error("refused");
+        }
+      });
+      const { request } = await createTeamKeyReceiver("alice", "base");
+      const ready = () => reopen(a.vault, first.recoveryPhrase);
+      await sweep("open, publishing / lock()", ready, async () => (await a.vault.openTeam("base")).close(), () => a.vault.lock());
+      expect(tries).toBeGreaterThan(1);
+      await sweep("export, publishing / lock()", ready, () => a.vault.exportTeamKeys("base", request), () => a.vault.lock());
+    }, 240_000);
 
     it("warnings() holds no member private key while it waits for the server (plan 046)", async () => {
       const { a } = await accountWithTeam("alice");
@@ -314,7 +341,8 @@ describe("SP-01: no primitive runs on a key wiped during the call (plan 040)", (
       content.put("item-0", 0, first.addPart(text("history")));
       await first.seal("item-0");
       const { linkKey } = await setup.createInbox("inbox-0");
-      const sub = (await outsider()).beginSubmission(linkKey, "base", "inbox-0");
+      const inboxPublicKey = await servedKey(setup, "inbox-0");
+      const sub = (await outsider()).beginSubmission(linkKey, "base", "inbox-0", inboxPublicKey);
       content.put("sub-0", 0, sub.addPart(text("submitted")));
       content.putRecord("sub-0", await sub.seal("sub-0"));
       setup.close();
@@ -364,6 +392,7 @@ describe("SP-01: no primitive runs on a key wiped during the call (plan 040)", (
       content.put("item-0", 0, first.addPart(text("history")));
       await first.seal("item-0");
       const { linkKey } = await s.createInbox("inbox-0");
+      const inboxPublicKey = await servedKey(s, "inbox-0");
       let id = 0;
 
       const item = () => {
@@ -384,7 +413,7 @@ describe("SP-01: no primitive runs on a key wiped during the call (plan 040)", (
       await sweep(
         "submission seal / discard()",
         async () => {
-          const d = (await outsider()).beginSubmission(linkKey, "base", "inbox-0");
+          const d = (await outsider()).beginSubmission(linkKey, "base", "inbox-0", inboxPublicKey);
           d.addPart(text("submitted"));
           return d;
         },

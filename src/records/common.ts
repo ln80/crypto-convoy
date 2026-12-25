@@ -1,12 +1,23 @@
 import type { Wrapped } from "../blocks/wrap.js";
 import { Fields, b64, readEnvelope, type JsonRecord } from "../encoding/json.js";
-import { malformed, trustFailure } from "../errors.js";
-import { suiteFor } from "../suites/registry.js";
+import { malformed, trustFailure, unsupported } from "../errors.js";
+import { POST_QUANTUM_SUITE, suiteFor } from "../suites/registry.js";
 import type { Suite } from "../suites/suite.js";
 
 /** Record format versions this library reads; writers use the last (§10). */
 const VERSIONS = [1] as const;
 const WRITE_VERSION = 1;
+
+/** The record types that may declare the post-quantum suite (§15.1); `member-kem` declares no other. */
+const POST_QUANTUM_TYPES: ReadonlySet<string> = new Set(["member-kem", "team-key-version", "inbox", "submission"]);
+
+/** The suite a record declares, if its type may declare it. Throws `UNSUPPORTED_VERSION`. */
+function recordSuite(type: string, id: string): Suite {
+  const suite = suiteFor(id);
+  const allowed = suite === POST_QUANTUM_SUITE ? POST_QUANTUM_TYPES.has(type) : type !== "member-kem";
+  if (!allowed) throw unsupported();
+  return suite;
+}
 
 export interface RecordHeader {
   readonly v: number;
@@ -21,7 +32,7 @@ export function readRecord(
   optional: readonly string[] = [],
 ): { header: RecordHeader; fields: Fields } {
   const { v, suite } = readEnvelope(json, type, VERSIONS);
-  const header = { v, suite: suiteFor(suite) };
+  const header = { v, suite: recordSuite(type, suite) };
   // Only v1 exists: a later layout adds its own field list here, never edits this one (§10).
   const fields = Fields.of(json, ["v", "suite", "type", ...required], optional);
   return { header, fields };
@@ -72,9 +83,9 @@ export function readSigningKey(fields: Fields, key: string, suite: Suite): Uint8
   return value;
 }
 
-/** Encryption public keys are never low order (§2). */
+/** Encryption public keys are never low order (§2), nor refused by the KEM (§15.1). */
 export function readEncryptionKey(fields: Fields, key: string, suite: Suite): Uint8Array {
-  const value = fields.bytes(key, suite.sizes.publicKey);
+  const value = fields.bytes(key, suite.sizes.encryptionPublicKey);
   if (suite.isLowOrder(value)) throw malformed();
   return value;
 }

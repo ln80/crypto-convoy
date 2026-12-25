@@ -674,7 +674,7 @@ export class Vault {
         if (invite && pair && !ticketSigner(suite, tip.owners, teamId, pair.publicKey, invite.ticketSignature, this.accountId)) throw trustFailure("bad_signature");
         const floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
         const proof = invite && pair ? { invite: { publicKey: pair.publicKey, secretKey: pair.secretKey, ticketSignature: invite.ticketSignature } } : {};
-        await commit(this.#ports, newMemberKeys(this.#ports, account, teamId, await nextMemberKeysVersion(this.#ports, account, teamId), { recoveryPublicKey: recovery, floor, ...proof }).ops);
+        await commit(this.#ports, newMemberKeys(this.#ports, account, teamId, await nextMemberKeysVersion(this.#ports, account, teamId), { recoveryPublicKey: recovery, floor, teamSuite: tip.suite, ...proof }).ops);
         await recordVaultAnchor(this.#ports, this.accountId, teamId, floor);
       } finally {
         // The seed lives only in the link: wiped on success and on failure (§6.4).

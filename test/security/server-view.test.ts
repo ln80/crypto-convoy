@@ -11,7 +11,7 @@ import { sessionInternals } from "../../src/team/session.js";
 import { describe, expect, it } from "vitest";
 import { decodeLinkKey, decodeShareSecret } from "../../src/encoding/link.js";
 import { bundleOf, unguardedSuite } from "../support/forge.js";
-import { outsider } from "../support/link-client.js";
+import { outsider, servedKey } from "../support/link-client.js";
 import { ContentStore } from "../support/content-store.js";
 import { team, keysHandle } from "../support/teams.js";
 import { replacePhrase } from "../support/fixtures.js";
@@ -45,7 +45,7 @@ describe("SP-01: no key that opens items, and no plaintext, in the key store or 
     content.put("item-1", 0, draft.addPart(plaintexts[0]!, { meta: plaintexts[2]! }));
     await draft.seal("item-1");
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
-    const sender = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1");
+    const sender = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1", await servedKey(aliceTeam, "inbox-1"));
     content.put("sub-1", 0, sender.addPart(plaintexts[1]!));
     content.putRecord("sub-1", await sender.seal("sub-1"));
     await aliceTeam.owner().setOwners(["alice", "bob"], { keep: ["bob"] });

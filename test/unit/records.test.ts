@@ -1,22 +1,25 @@
 /** Every record type round-trips through its JSON form, and is refused in another context (§4, §8). */
 import { describe, expect, it } from "vitest";
 import { openAccountKeyWrap, parseAccountKeyWrap } from "../../src/records/account-key-wrap.js";
-import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
+import { createInbox, inboxToJson, openInboxKey, parseInbox } from "../../src/records/inbox.js";
 import { openItemKey, openManifest, openPart, parseItem } from "../../src/records/item.js";
 import { parseMemberKeys } from "../../src/records/member-keys.js";
 import { openMemberKeysWrap, parseMemberKeysWrap } from "../../src/records/member-keys-wrap.js";
 import { openEnvelope, openSubmissionPart, parseSubmission } from "../../src/records/submission.js";
 import { createTeamKeyVersion, openRosterEntry, parseTeamKeyVersion, rosterEntryOf, teamKeyVersionToJson } from "../../src/records/team-key-version.js";
+import { resolveSettings } from "../../src/ports.js";
+import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { parsers } from "../support/parsers.js";
 import { sampleRecords } from "../support/records.js";
 
-const sample = sampleRecords();
-const { records, secrets } = sample;
+const suites = [cc1, cc1Xwing].map((suite) => ({ id: suite.id, sample: sampleRecords(suite) }));
+const { records, secrets } = suites[0]!.sample;
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-describe("records round-trip", () => {
-  it.each(Object.entries(parsers(sample.submissionId)))("%s parses its own JSON", (_, parse) => {
+describe.each(suites)("records round-trip, team records in $id", ({ sample }) => {
+  const { records, secrets } = sample;
+  it.each(Object.entries(parsers(sample)))("%s parses its own JSON", (_, parse) => {
     expect(() => parse(JSON.parse(JSON.stringify(records[_ as keyof typeof records])))).not.toThrow();
   });
 
@@ -31,7 +34,7 @@ describe("records round-trip", () => {
     expect(opened.floor).toEqual(secrets.bundle.floor);
 
     const version = parseTeamKeyVersion(records["team-key-version"], { teamId: "team-1" });
-    expect([...openRosterEntry(version, rosterEntryOf(version, "alice")!, secrets.pairs.encryption)]).toEqual([...secrets.teamKey]);
+    expect([...openRosterEntry(version, rosterEntryOf(version, "alice")!, secrets.sealTo)]).toEqual([...secrets.teamKey]);
 
     const item = parseItem(records.item, { teamId: "team-1", itemId: "item-1" });
     const itemKey = openItemKey(item, secrets.teamKey);
@@ -93,3 +96,21 @@ describe("§2 bounds: rosters", () => {
   });
 });
 
+describe("an inbox whose secret isn't its public key's (§4.9)", () => {
+  it.each([cc1, cc1Xwing].map((suite) => ({ id: suite.id, suite })))("is refused in $id", ({ suite }) => {
+    const teamKey = cc1.randomBytes(32);
+    const context = { teamId: "team-1", inboxId: "inbox-1" };
+    const swapped = { ...suite, generateEncryptionKeyPair: () => ({ publicKey: suite.generateEncryptionKeyPair().publicKey, secretKey: suite.generateEncryptionKeyPair().secretKey }) };
+    const record = parseInbox(inboxToJson(createInbox(swapped, { ...context, teamKeyVersion: 1, createdBy: "alice", createdAt: 1 }, teamKey)), context);
+    expect(() => openInboxKey(record, teamKey)).toThrow(expect.objectContaining({ code: "TRUST_FAILURE", reason: "key_mismatch" }));
+  });
+});
+
+describe("settings (§12)", () => {
+  it("postQuantum is off by default, and only a boolean", () => {
+    expect([resolveSettings().postQuantum, resolveSettings({ postQuantum: true }).postQuantum]).toEqual([false, true]);
+    for (const bad of ["false", 1]) {
+      expect(() => resolveSettings({ postQuantum: bad as never })).toThrow(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+    }
+  });
+});

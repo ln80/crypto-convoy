@@ -5,6 +5,7 @@ import { ConvoyError, isConvoyError, trustFailure } from "../errors.js";
 import { checkId } from "../encoding/json.js";
 import { verifiedChain } from "../team/load.js";
 import { consecutiveVersions, namesVersion, parseMemberKeys } from "../records/member-keys.js";
+import { parseMemberKem } from "../records/member-kem.js";
 import { checkPublicKeys } from "../records/member-keys-wrap.js";
 import { callPort } from "../ports.js";
 import { openAccountKeyWrap, openRecoveryPublicKey } from "../records/account-key-wrap.js";
@@ -170,7 +171,7 @@ export async function rekeyTeam(
   const chain = await verifiedChain(ports, teamId, roots);
   const tip = chain.records.at(-1)!;
   const floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
-  const options = { recoveryPublicKey, floor, ...(signer ? { recoverySigningSecretKey: signer.secretKey } : {}) };
+  const options = { recoveryPublicKey, floor, teamSuite: tip.suite, ...(signer ? { recoverySigningSecretKey: signer.secretKey } : {}) };
   await commit(ports, newMemberKeys(ports, account, teamId, await nextMemberKeysVersion(ports, account, teamId), options).ops);
   await recordVaultAnchor(ports, account.accountId, teamId, floor, ownerAnchor !== undefined);
   // An owner's anchor replaces every root of this context, its local anchor included: the device it runs on opens the repaired chain (D-54).
@@ -244,7 +245,8 @@ export async function teamKeyStates(ports: AccountPorts, account: OpenAccount): 
     // No wrap left: the account left the team or rotated meanwhile. Withheld wraps hide the team here as in the first listing (D-60).
     if (!held) continue;
     const recoveryPublicKey = await carriedRecoveryKey(ports, accountId, teamId, held, listed);
-    states.push({ teamId, foreign: recoveryPublicKey === null || newerPublished(accountId, held, listed), recoveryPublicKey });
+    const foreign = recoveryPublicKey === null || newerPublished(accountId, held, listed) || (await foreignKem(ports, accountId, teamId, held[0]!));
+    states.push({ teamId, foreign, recoveryPublicKey });
   }
   return states;
 }
@@ -256,6 +258,27 @@ export async function teamKeyStates(ports: AccountPorts, account: OpenAccount): 
  */
 function newerPublished(accountId: string, held: readonly HeldKeys[], listed: readonly unknown[]): boolean {
   return (consecutiveVersions(listed).get(accountId) ?? 0) > held[0]!.memberKeysVersion;
+}
+
+/**
+ * Whether another post-quantum key than the vault's is published for its newest keys (§15.2): a
+ * session thief's junk, which stops the team's switch until new keys replace them. None published,
+ * or one in a suite this version doesn't know, says nothing.
+ */
+async function foreignKem(ports: AccountPorts, accountId: string, teamId: string, newest: HeldKeys): Promise<boolean> {
+  const { kemPublicKey, memberKeysVersion } = newest;
+  if (!kemPublicKey) return false;
+  const listed = await callPort(() => ports.store.list({ type: "member-kem", teamId, accountId }));
+  return listed
+    .filter((json) => namesVersion(json, accountId, memberKeysVersion))
+    .some((json) => {
+      try {
+        return !ports.suite.equal(parseMemberKem(json, { teamId, accountId, ...newest }).kemPublicKey, kemPublicKey);
+      } catch (error) {
+        if (!isConvoyError(error)) throw error;
+        return error.code !== "UNSUPPORTED_VERSION";
+      }
+    });
 }
 
 /**

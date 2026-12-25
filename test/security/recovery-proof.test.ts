@@ -6,13 +6,13 @@ import { describe, expect, it } from "vitest";
 import { deriveRecoveryKeys } from "../../src/account/recovery-key.js";
 import type { WireRecord, WriteOp } from "../../src/ports.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
-import { replacePhrase } from "../support/fixtures.js";
+import { ALL_POST_QUANTUM, replacePhrase } from "../support/fixtures.js";
 import { vaultInternals, type Vault } from "../../src/account/vault.js";
 import { openRecoveryPublicKey, parseAccountKeyWrap } from "../../src/records/account-key-wrap.js";
 import { b64 } from "../../src/encoding/json.js";
 import { wrap } from "../../src/blocks/wrap.js";
 import { string, u32 } from "../../src/encoding/canonical.js";
-import { accessOf, bundleOf, forgeMemberKeys, strangerKeys } from "../support/forge.js";
+import { accessOf, bundleOf, forgeMemberKeys, kemOp, strangerKeys } from "../support/forge.js";
 import { team } from "../support/teams.js";
 
 const phraseKey = (accountId: string, phrase: string) => deriveRecoveryKeys(cc1, accountId, phrase).signing.publicKey;
@@ -34,7 +34,7 @@ describe("SP-23: recovery-proven re-keys", () => {
     expect(await aliceTeam.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: 3, approvedRekeys: ["bob"], needsHuman: [] });
     const access = (await accessOf(bob.store, "bob", 3))!;
     expect(access.memberKeysVersion).toBe(2);
-    expect(() => access.open(old.pairs.encryption)).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+    expect(() => access.open(old)).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
     expect((await bob.vault.openTeam("team-1")).state).toBe("ready");
   });
 
@@ -70,7 +70,9 @@ describe("SP-23: recovery-proven re-keys", () => {
     const bob = members.bob!;
     const held = await bundleOf(bob.vault);
     const { signing } = deriveRecoveryKeys(cc1, "bob", bob.recoveryPhrase);
-    await bob.store.commit([create("bob", 2, forgeMemberKeys("bob", 2, strangerKeys(), { recovery: held.published.recoveryPublicKey, recoverySigner: signing }))]);
+    const thief = strangerKeys();
+    const keys = create("bob", 2, forgeMemberKeys("bob", 2, thief, { recovery: held.published.recoveryPublicKey, recoverySigner: signing }));
+    await bob.store.commit(ALL_POST_QUANTUM ? [keys, kemOp(thief, "bob", 2)] : [keys]);
     expect(await aliceTeam.owner().reconcile(["alice", "bob"])).toMatchObject({ approvedRekeys: ["bob"] });
     // Detected, not prevented: bob's own keys hold nothing current any more.
     expect((await bob.vault.openTeam("team-1")).state).toBe("pending");

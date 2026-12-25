@@ -1,11 +1,15 @@
 import { unsupported } from "../errors.js";
+import { cc1Xwing } from "./cc1-xwing/index.js";
 import { cc1 } from "./cc1/index.js";
 import { loadSodium } from "./cc1/sodium.js";
 import type { Suite } from "./suite.js";
 
-const SUITES: ReadonlyMap<string, Suite> = new Map([cc1].map((suite) => [suite.id, suite]));
+const SUITES: ReadonlyMap<string, Suite> = new Map([cc1, cc1Xwing].map((suite) => [suite.id, suite]));
 
-/** Writers always use the current suite (§10). */
+/** What a team switches to with `postQuantum` (§15.3). */
+export const POST_QUANTUM_SUITE: Suite = cc1Xwing;
+
+/** The suite of everything written, but for the records §15 names (§10, §15.1). */
 export const CURRENT_SUITE: Suite = cc1;
 
 /** Readers use the suite a record declares; unknown ids fail before any crypto (SP-17). */

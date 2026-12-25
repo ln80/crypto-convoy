@@ -54,11 +54,23 @@ export interface TeamOverview {
   readonly owners: readonly string[];
   readonly accounts: readonly AccountOverview[];
   readonly warnings: readonly OwnerWarning[];
+  /** The algorithm suite of the current version (§15.3). */
+  readonly suite: string;
+  /**
+   * With `postQuantum` on, or in a switched team: the accounts holding the current version or
+   * awaiting approval that have published no valid post-quantum key. The team switches once no
+   * holder is left here; in a switched team, their new keys can't be approved.
+   */
+  readonly withoutPostQuantumKey?: readonly string[];
 }
 
-export type HumanReason = "awaiting-approval" | "outdated" | "rekey-unproven" | "owner-rekey" | "inactive-owner";
+export type HumanReason = "awaiting-approval" | "outdated" | "rekey-unproven" | "owner-rekey" | "inactive-owner" | "no-post-quantum-key";
 
-/** What `reconcile` leaves to a human, with the handle to approve if that's the answer. */
+/**
+ * What `reconcile` leaves to a human, with the handle to approve if that's the answer. For
+ * `no-post-quantum-key` it isn't yet: the account must first open the team, which publishes its key, or make new keys if someone
+ * else published one for them (`foreign-member-keys`, §15.2).
+ */
 export interface NeedsHuman {
   readonly accountId: string;
   readonly reason: HumanReason;
@@ -82,10 +94,25 @@ export interface MembershipSnapshot {
   /** The caller's published keys versions whose bundle its session holds: only those self-approve (D-47). */
   readonly selfHeld: ReadonlySet<number>;
   readonly active: ReadonlySet<string>;
+  /** The current version's suite id. */
+  readonly suite: string;
+  /** Absent with `postQuantum` off in a `cc1` team: no `member-kem` record is read (§15.3). */
+  readonly postQuantum?: PostQuantumState;
+}
+
+export interface PostQuantumState {
+  /** The current version is in the post-quantum suite. */
+  readonly switched: boolean;
+  /** Whether a post-quantum version keeping every holder stays within the record size. */
+  readonly fits: boolean;
+  /** Whether these published keys have a valid `member-kem`. */
+  has(keys: MemberKeys): boolean;
 }
 
 export interface ReconcilePlan {
   readonly rotate: boolean;
+  /** Nothing else to do, and the team can move to the post-quantum suite: a rotation keeping everyone (§15.3). */
+  readonly switchSuite: boolean;
   readonly remove: readonly string[];
   readonly approveRekeys: readonly KeysHandle[];
   readonly needsHuman: readonly NeedsHuman[];
@@ -160,7 +187,22 @@ export function overviewOf(snapshot: MembershipSnapshot): TeamOverview {
   if (inactive.length > 0) warnings.push({ code: "rotation-needed", accountIds: inactive, action: "reconcile" });
   const shared = sharedInvites(snapshot, accounts);
   if (shared.length > 0) warnings.push({ code: "invite-shared", accountIds: shared, action: "approve" });
-  return { version: snapshot.version, owners: [...snapshot.owners], accounts, warnings };
+  const { postQuantum } = snapshot;
+  return {
+    version: snapshot.version,
+    owners: [...snapshot.owners],
+    accounts,
+    warnings,
+    suite: snapshot.suite,
+    ...(postQuantum ? { withoutPostQuantumKey: of((a) => lacksPostQuantumKey(snapshot, postQuantum, a)) } : {}),
+  };
+}
+
+/** The keys an account holds, and those it waits to have approved: a rotation seals to either (§15.3). */
+function lacksPostQuantumKey(snapshot: MembershipSnapshot, postQuantum: PostQuantumState, account: AccountOverview): boolean {
+  const held = heldKeys(snapshot, account.accountId);
+  const newest = snapshot.keys.get(account.accountId)?.at(-1);
+  return [held, newest].some((keys) => keys !== undefined && !postQuantum.has(keys));
 }
 
 /**
@@ -176,6 +218,11 @@ export function planReconcile(snapshot: MembershipSnapshot): ReconcilePlan {
   const remove: string[] = [];
   const approveRekeys: KeysHandle[] = [];
   const needsHuman: NeedsHuman[] = [];
+  const approveRekey = (a: AccountOverview) => {
+    // A switched team can't seal to keys with no post-quantum key: the account keeps those it holds (§15.3).
+    if (snapshot.postQuantum?.switched && !snapshot.postQuantum.has(snapshot.keys.get(a.accountId)!.at(-1)!)) human(a, "no-post-quantum-key");
+    else approveRekeys.push(a.keys!);
+  };
   const human = (a: AccountOverview, reason: HumanReason) =>
     needsHuman.push({ accountId: a.accountId, reason, ...(a.keys ? { keys: a.keys } : {}), ...(a.proof ? { proof: a.proof } : {}) });
 
@@ -193,10 +240,10 @@ export function planReconcile(snapshot: MembershipSnapshot): ReconcilePlan {
         // proves (D-47): a server hiding newer bundles can make an older one the session holds, which a
         // thief made, read as its newest; the thief can't prove it (review 063 A).
         if (a.isOwner) {
-          if (a.accountId === snapshot.self && snapshot.selfHeld.has(a.keys!.memberKeysVersion) && a.proof === "recovery") approveRekeys.push(a.keys!);
+          if (a.accountId === snapshot.self && snapshot.selfHeld.has(a.keys!.memberKeysVersion) && a.proof === "recovery") approveRekey(a);
           else human(a, "owner-rekey");
         }
-        else if (a.proof === "recovery") approveRekeys.push(a.keys!);
+        else if (a.proof === "recovery") approveRekey(a);
         else human(a, "rekey-unproven");
         break;
       case "awaiting-approval":
@@ -209,5 +256,16 @@ export function planReconcile(snapshot: MembershipSnapshot): ReconcilePlan {
         break;
     }
   }
-  return { rotate: remove.length > 0 || approveRekeys.length > 0, remove, approveRekeys, needsHuman };
+  const rotate = remove.length > 0 || approveRekeys.length > 0;
+  return { rotate, switchSuite: !rotate && canSwitch(snapshot), remove, approveRekeys, needsHuman };
+}
+
+/** Whether every holder's keys, as they are, can receive a first post-quantum version (§15.3). */
+function canSwitch(snapshot: MembershipSnapshot): boolean {
+  const { postQuantum, holders } = snapshot;
+  if (!postQuantum || postQuantum.switched || !postQuantum.fits) return false;
+  return holders.every((h) => {
+    const keys = snapshot.keys.get(h.accountId)?.find((k) => k.memberKeysVersion === h.memberKeysVersion);
+    return keys !== undefined && postQuantum.has(keys);
+  });
 }

@@ -2,7 +2,8 @@
 import { trustFailure } from "../errors.js";
 import type { SignerRef } from "../records/common.js";
 import { keysHash } from "../records/member-keys.js";
-import { openPreviousKey, openRosterEntry, type TeamKeyVersion } from "../records/team-key-version.js";
+import { deriveKemKeyPair } from "../records/member-kem.js";
+import { openPreviousKey, openRosterEntry, type RosterEntry, type TeamKeyVersion } from "../records/team-key-version.js";
 import type { VerifiedChain } from "./chain.js";
 import type { MemberBundle, TeamPorts } from "./context.js";
 
@@ -33,6 +34,17 @@ export interface OwnAccess {
   readonly teamKey: Uint8Array;
   /** The chain, reaching down to the access's version. */
   readonly chain: VerifiedChain;
+}
+
+/** With the bundle's keys of the record's suite: the X-Wing ones are derived for this call only (§15.3). */
+function openEntry(record: TeamKeyVersion, entry: RosterEntry, bundle: MemberBundle): Uint8Array {
+  if (!record.suite.kem) return openRosterEntry(record, entry, bundle.pairs.encryption);
+  const pair = deriveKemKeyPair(record.suite, bundle.published, bundle.pairs.signing.secretKey);
+  try {
+    return openRosterEntry(record, entry, pair);
+  } finally {
+    record.suite.wipe(pair.secretKey);
+  }
 }
 
 /**
@@ -66,7 +78,7 @@ export async function openOwnAccess(
   const { suite } = ports;
   const { record, entry, bundle } = found;
   if (!suite.equal(entry.keysHash, keysHash(bundle.published))) throw trustFailure("key_mismatch");
-  const teamKey = openRosterEntry(record, entry, bundle.pairs.encryption);
+  const teamKey = openEntry(record, entry, bundle);
   // Opening the link with the opened key confirms it is the key that record was made with (§4.5).
   if (record.version > 1) suite.wipe(openPreviousKey(record, teamKey));
   return { teamKeyVersion: record.version, bundle, teamKey, chain };

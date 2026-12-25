@@ -5,16 +5,17 @@
 import { describe, expect, it } from "vitest";
 import { encodeLinkKey } from "../../src/encoding/link.js";
 import { createInbox, inboxToJson } from "../../src/records/inbox.js";
-import { sessionInternals } from "../../src/team/session.js";
+import { sessionInternals, type TeamSession } from "../../src/team/session.js";
 import { openEnvelope, parseSubmission } from "../../src/records/submission.js";
+import { suiteFor } from "../../src/suites/registry.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
-import { outsider } from "../support/link-client.js";
+import { outsider, servedKey } from "../support/link-client.js";
 import { team } from "../support/teams.js";
 
 /** An outside sender's submission: parts uploaded, then sealed with the id the integration chose. */
-async function send(linkKey: string, content: ContentStore, submissionId: string, values: string[], inboxId = "inbox-1") {
-  const draft = (await outsider()).beginSubmission(linkKey, "team-1", inboxId);
+async function send(team: TeamSession, linkKey: string, content: ContentStore, submissionId: string, values: string[], inboxId = "inbox-1") {
+  const draft = (await outsider()).beginSubmission(linkKey, "team-1", inboxId, await servedKey(team, inboxId));
   addParts(draft, content, submissionId, values);
   const record = await draft.seal(submissionId);
   content.putRecord(submissionId, record);
@@ -26,7 +27,7 @@ describe("SP-14: only the team opens inbox submissions", () => {
     const { aliceTeam, members } = await team("bob");
     const content = new ContentStore();
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
-    await send(linkKey, content, "sub-1", ["hello", "file"]);
+    await send(aliceTeam, linkKey, content, "sub-1", ["hello", "file"]);
     const opened = await (await members.bob!.vault.openTeam("team-1")).openSubmission("inbox-1", "sub-1", content.record("sub-1"));
     expect(opened.parts).toHaveLength(2);
     expect(read(await opened.part(1, content.get("sub-1", 1)))).toBe("file");
@@ -36,9 +37,9 @@ describe("SP-14: only the team opens inbox submissions", () => {
     const { aliceTeam } = await team();
     const content = new ContentStore();
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
-    const record = parseSubmission(await send(linkKey, content, "sub-1", ["secret"]), { teamId: "team-1", inboxId: "inbox-1", submissionId: "sub-1" });
+    const record = parseSubmission(await send(aliceTeam, linkKey, content, "sub-1", ["secret"]), { teamId: "team-1", inboxId: "inbox-1", submissionId: "sub-1" });
     // What a sender holds: the public key from the link, and any key pair of their own.
-    expect(() => openEnvelope(record, cc1.generateEncryptionKeyPair())).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+    expect(() => openEnvelope(record, record.suite.generateEncryptionKeyPair())).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
   });
 
   it("refuses an envelope under another id or for another inbox", async () => {
@@ -46,7 +47,7 @@ describe("SP-14: only the team opens inbox submissions", () => {
     const content = new ContentStore();
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
     await aliceTeam.createInbox("inbox-2");
-    await send(linkKey, content, "sub-1", ["x"]);
+    await send(aliceTeam, linkKey, content, "sub-1", ["x"]);
     await expect(aliceTeam.openSubmission("inbox-1", "sub-2", { ...(content.record("sub-1") as object), submissionId: "sub-2" })).rejects.toEqual(
       expect.objectContaining({ code: "DECRYPTION_FAILED" }),
     );
@@ -59,7 +60,7 @@ describe("SP-14: only the team opens inbox submissions", () => {
     const { aliceTeam, members } = await team();
     const content = new ContentStore();
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
-    await send(linkKey, content, "sub-1", ["x"]);
+    await send(aliceTeam, linkKey, content, "sub-1", ["x"]);
     const alice = members.alice!;
     await alice.vault.createTeam("team-2");
     await (await alice.vault.openTeam("team-2")).createInbox("inbox-1");
@@ -75,9 +76,8 @@ describe("SP-14: only the team opens inbox submissions", () => {
     const { aliceTeam } = await team();
     const content = new ContentStore();
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
-    const attacker = cc1.generateEncryptionKeyPair();
-    const record = parseSubmission(await send(linkKey, content, "sub-1", ["to the team"]), { teamId: "team-1", inboxId: "inbox-1", submissionId: "sub-1" });
-    expect(() => openEnvelope(record, attacker)).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+    const record = parseSubmission(await send(aliceTeam, linkKey, content, "sub-1", ["to the team"]), { teamId: "team-1", inboxId: "inbox-1", submissionId: "sub-1" });
+    expect(() => openEnvelope(record, record.suite.generateEncryptionKeyPair())).toThrow(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
     expect((await aliceTeam.openSubmission("inbox-1", "sub-1", content.record("sub-1"))).parts).toHaveLength(1);
   });
 
@@ -93,13 +93,13 @@ describe("SP-14: only the team opens inbox submissions", () => {
     const { linkKey } = await aliceTeam.createInbox("inbox-1");
     const bobSession = await members.bob!.vault.openTeam("team-1");
     await aliceTeam.owner().rotate({ keep: [] });
-    await send(linkKey, content, "sub-1", ["later"]);
+    await send(aliceTeam, linkKey, content, "sub-1", ["later"]);
     const opened = await bobSession.openSubmission("inbox-1", "sub-1", content.record("sub-1"));
     expect(read(await opened.part(0, content.get("sub-1", 0)))).toBe("later");
 
     // Replacing the inbox ends it: the new key pair is under a version bob never received.
     const { linkKey: replaced } = await aliceTeam.replaceInbox("inbox-1", "inbox-2");
-    await send(replaced, content, "sub-2", ["new"], "inbox-2");
+    await send(aliceTeam, replaced, content, "sub-2", ["new"], "inbox-2");
     await expect(bobSession.openSubmission("inbox-2", "sub-2", content.record("sub-2"))).rejects.toEqual(
       expect.objectContaining({ code: "NOT_GRANTED" }),
     );
@@ -116,7 +116,7 @@ describe("SP-14: showing an inbox's link again (D-67)", () => {
     const bobTeam = await members.bob!.vault.openTeam("team-1");
     const again = await bobTeam.inboxLinkKey("inbox-1");
     expect(again).toBe(linkKey);
-    await send(again, content, "sub-1", ["sent through the shown link"]);
+    await send(aliceTeam, again, content, "sub-1", ["sent through the shown link"]);
     const opened = await aliceTeam.openSubmission("inbox-1", "sub-1", content.record("sub-1"));
     expect(read(await opened.part(0, content.get("sub-1", 0)))).toBe("sent through the shown link");
   });
@@ -125,7 +125,7 @@ describe("SP-14: showing an inbox's link again (D-67)", () => {
     const { aliceTeam, members } = await team();
     await aliceTeam.createInbox("inbox-1");
     const stored = (await members.alice!.store.get(inboxKey)) as Record<string, unknown>;
-    const serverKey = cc1.generateEncryptionKeyPair().publicKey;
+    const serverKey = suiteFor(stored["suite"] as string).generateEncryptionKeyPair().publicKey;
     members.alice!.store.replace(inboxKey, { ...stored, publicKey: Buffer.from(serverKey).toString("base64url") });
     await expect((await members.alice!.vault.openTeam("team-1")).inboxLinkKey("inbox-1")).rejects.toEqual(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
   });

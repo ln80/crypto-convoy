@@ -1,5 +1,5 @@
 // Reading a link value from the URL fragment and removing it at once (§3.5, D-22).
-import { decodeLinkKey, decodeShareSecret } from "../encoding/link.js";
+import { decodeInboxLink, decodeLinkKey, decodeShareSecret } from "../encoding/link.js";
 
 export interface TakeLinkKeyOptions {
   /** Defaults to `window.location`. */
@@ -15,8 +15,10 @@ export interface TakeLinkKeyOptions {
   /**
    * `"share"` on the page that opens shares (D-71): takes a share's secret, and only that. Without
    * it, a share's secret is refused, like any unknown value.
+   * `"inbox"` on the page that submits to inboxes: takes an inbox's public key or, for a
+   * post-quantum inbox, the hash of it (§15.4), refused without it.
    */
-  readonly kind?: "share";
+  readonly kind?: "share" | "inbox";
 }
 
 /**
@@ -36,6 +38,7 @@ export function takeLinkKey(options: TakeLinkKeyOptions = {}): string | null {
   if (!options.keep) clear();
   try {
     if (options.kind === "share") decodeShareSecret(value);
+    else if (options.kind === "inbox") decodeInboxLink(value);
     else decodeLinkKey(value);
   } catch (error) {
     if (options.keep) clear();

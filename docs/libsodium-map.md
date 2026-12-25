@@ -12,7 +12,9 @@ Every primitive goes through the suite registry ([architecture guide](../.agents
 
 Implementers porting the protocol to another language, reviewers, auditors.
 
-## libsodium functions (suite `cc1`)
+## libsodium functions
+
+Suite `cc1`, then the three the post-quantum draft adds (§15). Everything else is shared.
 
 | libsodium | Suite method | Protocol task | Checked before the call | Source (`src/suites/`) |
 | --- | --- | --- | --- | --- |
@@ -36,6 +38,9 @@ Implementers porting the protocol to another language, reviewers, auditors.
 | `crypto_secretstream_xchacha20poly1305_init_pull`, `crypto_secretstream_xchacha20poly1305_pull` | `streamPull` | Reading a stream (§3.4). `pull` returns `false` on failure, which is turned into `DECRYPTION_FAILED`, never an empty chunk | Key 32, header 24, chunk ≥ 17 | `cc1/index.ts` |
 | `crypto_secretstream_xchacha20poly1305_TAG_MESSAGE`, `crypto_secretstream_xchacha20poly1305_TAG_FINAL` | `streamPush`, `streamPull` | The only two tags accepted (§3.4); any other tag is `DECRYPTION_FAILED` | — | `cc1/index.ts` |
 | `crypto_pwhash`, `crypto_pwhash_ALG_ARGON2ID13` | `passwordHash` | Argon2id over the PIN (§5.1) | Salt 16; `opslimit` 2–10, `memlimit` 64 MiB–1 GiB (§2) | `cc1/index.ts` |
+| `crypto_kem_xwing_seed_keypair` | `generateEncryptionKeyPair`, `encryptionPublicKey` (post-quantum suite) | X-Wing pairs of inboxes and `member-kem`, from a secret of 32 bytes drawn by `randombytes_buf` or derived (§15.2) | Secret key 32 | `cc1-xwing/index.ts` |
+| `crypto_kem_xwing_enc` | `kem.encapsulate`, `isLowOrder` (post-quantum suite) | `seal` (§15.1), and the check of every X-Wing public key read; a key libsodium refuses is `MALFORMED_RECORD` | Public key 1216 | `cc1-xwing/index.ts` |
+| `crypto_kem_xwing_dec` | `kem.decapsulate` (post-quantum suite) | `open` (§15.1); any failure is `DECRYPTION_FAILED` | Secret key 32, ciphertext 1120 | `cc1-xwing/index.ts` |
 
 ## Other primitives
 

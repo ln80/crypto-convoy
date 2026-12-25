@@ -24,7 +24,7 @@ import {
 const TEAM_KEY_VERSION = "team-key-version";
 
 /** One account receiving the version: its keys, pinned by hash, and the key sealed to them (§4.5, D-34). */
-interface RosterEntry {
+export interface RosterEntry {
   readonly accountId: string;
   readonly memberKeysVersion: number;
   readonly keysHash: Uint8Array;
@@ -49,12 +49,16 @@ type Unsigned = Omit<TeamKeyVersion, "v" | "suite" | "signature">;
 
 const KEY = 32;
 const HASH = 32;
-// Seal overhead 48, then the label "crypto-convoy/v1/roster-seal", u32 n, the keys hash and the key (§4.5).
-const ROSTER_SEALED = 48 + (4 + 28) + 4 + (4 + HASH) + (4 + KEY);
+
+/** In a box, the label, u32 n and the keys hash travel with the key (§4.5); with a KEM, the key alone does (§15.3). */
+function rosterSealedSize(suite: Suite): number {
+  const framed = labelled(suite, "roster-seal", ...rosterContext(1, new Uint8Array(HASH))).length + 4 + KEY;
+  return suite.sizes.sealOverhead + (suite.kem ? KEY : framed);
+}
 
 const rosterContext = (version: number, keysHash: Uint8Array) => [u32(version), bytes(keysHash)];
 
-/** The signed payload; the record hash is BLAKE2b-256 of it (§4.5). */
+/** The signed payload; the record hash is BLAKE2b-256 of it (§4.5). The post-quantum suite hashes each seal (§15.3). */
 export function teamKeyVersionPayload(suite: Suite, r: Unsigned): Uint8Array {
   return labelled(
     suite,
@@ -63,7 +67,7 @@ export function teamKeyVersionPayload(suite: Suite, r: Unsigned): Uint8Array {
     u32(r.version),
     bytes(r.prevHash),
     list(r.owners, (o) => concat(string(o.accountId), bytes(o.signingPublicKey))),
-    list(r.roster, (e) => concat(string(e.accountId), u32(e.memberKeysVersion), bytes(e.keysHash), bytes(e.sealedTeamKey))),
+    list(r.roster, (e) => concat(string(e.accountId), u32(e.memberKeysVersion), bytes(e.keysHash), bytes(suite.kem ? suite.hash(e.sealedTeamKey) : e.sealedTeamKey))),
     optional(r.wrappedPreviousKey, (w) => bytes(wrappedHash(suite, w))),
     string(r.signer.accountId),
     bytes(r.signer.signingPublicKey),
@@ -99,6 +103,7 @@ interface RosterRecipient {
   readonly accountId: string;
   readonly memberKeysVersion: number;
   readonly keysHash: Uint8Array;
+  /** Of the version's suite: the X-Wing key of `member-kem` in the post-quantum one (§15.3). */
   readonly encryptionPublicKey: Uint8Array;
 }
 
@@ -150,6 +155,25 @@ export function createTeamKeyVersion(suite: Suite, input: NewTeamKeyVersion): Te
   return record;
 }
 
+/**
+ * Whether a version with this roster stays within the record size of §2, before anything is sealed:
+ * every value but the ids has a fixed size in its suite.
+ */
+export function versionFits(suite: Suite, input: Pick<NewTeamKeyVersion, "teamId" | "version" | "owners" | "createdAt" | "signer"> & { readonly roster: readonly Pick<RosterEntry, "accountId" | "memberKeysVersion">[] }): boolean {
+  const { nonce, tag, hash, signature } = suite.sizes;
+  const sealedTeamKey = new Uint8Array(rosterSealedSize(suite));
+  const record = teamKeyVersionToJson({
+    v: 1,
+    suite,
+    ...input,
+    prevHash: new Uint8Array(hash),
+    roster: input.roster.map((r) => ({ accountId: r.accountId, memberKeysVersion: r.memberKeysVersion, keysHash: new Uint8Array(HASH), sealedTeamKey })),
+    wrappedPreviousKey: input.version === 1 ? null : { nonce: new Uint8Array(nonce), ciphertext: new Uint8Array(KEY + tag) },
+    signature: new Uint8Array(signature),
+  });
+  return utf8(JSON.stringify(record)).length <= LIMITS.versionRecordBytes;
+}
+
 /** §8 steps 1–4 for one record: shape, version, context and its own signature. Chain rules are in team/chain. */
 export function parseTeamKeyVersion(json: unknown, expected: { teamId: string; version?: number }): TeamKeyVersion {
   const { header, fields } = readRecord(json, TEAM_KEY_VERSION, [
@@ -164,13 +188,14 @@ export function parseTeamKeyVersion(json: unknown, expected: { teamId: string; v
     "signature",
   ]);
   const { suite } = header;
+  const sealedSize = rosterSealedSize(suite);
   const record: TeamKeyVersion = {
     ...header,
     teamId: fields.id("teamId"),
     version: fields.u32("version", 1),
     prevHash: fields.bytes("prevHash", suite.sizes.hash),
     owners: fields.list("owners", 1, LIMITS.owners, (o) => readSigner(o, suite)),
-    roster: fields.list("roster", 1, LIMITS.roster, (e) => readRosterEntry(e, suite)),
+    roster: fields.list("roster", 1, LIMITS.roster, (e) => readRosterEntry(e, suite, sealedSize)),
     wrappedPreviousKey: fields.nullable("wrappedPreviousKey", (f, k) => readWrapped(f, k, suite, KEY + suite.sizes.tag)),
     signer: readSigner((json as JsonRecord)["signer"], suite),
     createdAt: fields.int("createdAt"),
@@ -184,13 +209,13 @@ export function parseTeamKeyVersion(json: unknown, expected: { teamId: string; v
   return record;
 }
 
-function readRosterEntry(value: unknown, suite: Suite): RosterEntry {
+function readRosterEntry(value: unknown, suite: Suite, sealedSize: number): RosterEntry {
   const fields = Fields.of(value, ["accountId", "memberKeysVersion", "keysHash", "sealedTeamKey"]);
   return {
     accountId: fields.id("accountId"),
     memberKeysVersion: fields.u32("memberKeysVersion", 1),
     keysHash: fields.bytes("keysHash", suite.sizes.hash),
-    sealedTeamKey: fields.bytes("sealedTeamKey", ROSTER_SEALED),
+    sealedTeamKey: fields.bytes("sealedTeamKey", sealedSize),
   };
 }
 

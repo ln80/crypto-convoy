@@ -30,7 +30,8 @@ interface Envelope {
 }
 
 const KEY = 32;
-const ENVELOPE_MAX = 48 + 4 + 64 + 3 * (4 + LIMITS.idBytes) + 4 + KEY + 8 + 4 + LIMITS.parts * (4 + 8 + 4 + 32 + 4 + LIMITS.meta) + 4;
+/** The largest message a box holds, framing included; a KEM's is smaller (§15.1). */
+const MESSAGE_MAX = 4 + 64 + 3 * (4 + LIMITS.idBytes) + 4 + KEY + 8 + 4 + LIMITS.parts * (4 + 8 + 4 + 32 + 4 + LIMITS.meta) + 4;
 
 const envelopeContext = (c: SubmissionContext): Field[] => [string(c.teamId), string(c.inboxId), string(c.submissionId)];
 // As for items, a part binds only its index; the envelope binds the ids and lists every part (D-26).
@@ -100,7 +101,7 @@ export function parseSubmission(json: unknown, expected: SubmissionContext): Sub
     teamId: fields.id("teamId"),
     inboxId: fields.id("inboxId"),
     submissionId: fields.id("submissionId"),
-    sealedEnvelope: fields.bytesUpTo("sealedEnvelope", 48, ENVELOPE_MAX),
+    sealedEnvelope: fields.bytesUpTo("sealedEnvelope", header.suite.sizes.sealOverhead, header.suite.sizes.sealOverhead + MESSAGE_MAX),
   };
   expectContext({ ...expected }, { ...record });
   return record;

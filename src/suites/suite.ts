@@ -10,7 +10,12 @@ export interface Suite {
     readonly key: number;
     readonly nonce: number;
     readonly tag: number;
+    /** A signing public key. */
     readonly publicKey: number;
+    /** A key seals are made to. */
+    readonly encryptionPublicKey: number;
+    /** What `blocks/seal` adds to its message: around the framed body in a box, around the body itself with a KEM. */
+    readonly sealOverhead: number;
     readonly secretKey: number;
     readonly signature: number;
     readonly hash: number;
@@ -38,7 +43,10 @@ export interface Suite {
 
   generateEncryptionKeyPair(): KeyPair;
   encryptionPublicKey(secretKey: Uint8Array): Uint8Array;
+  /** Whether an encryption public key must be refused: of low order, or not a valid key of the suite. */
   isLowOrder(publicKey: Uint8Array): boolean;
+  /** Set when the suite seals with a KEM (§15.1); `seal` and `sealOpen` are then not available. */
+  readonly kem?: Kem;
   /** Throws `MALFORMED_RECORD` for a low-order key. */
   seal(publicKey: Uint8Array, message: Uint8Array): Uint8Array;
   /** Throws `DECRYPTION_FAILED`. */
@@ -80,6 +88,14 @@ export interface Suite {
 export interface KeyPair {
   readonly publicKey: Uint8Array;
   readonly secretKey: Uint8Array;
+}
+
+export interface Kem {
+  readonly ciphertextSize: number;
+  /** A fresh shared secret for `publicKey`. Throws `MALFORMED_RECORD` for a key it refuses. */
+  encapsulate(publicKey: Uint8Array): { ciphertext: Uint8Array; sharedSecret: Uint8Array };
+  /** Throws `DECRYPTION_FAILED` for a malformed input; a wrong key gives an unrelated secret. */
+  decapsulate(secretKey: Uint8Array, ciphertext: Uint8Array): Uint8Array;
 }
 
 export interface Hasher {

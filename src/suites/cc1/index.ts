@@ -22,6 +22,8 @@ const SIZES = {
   nonce: 24,
   tag: 16,
   publicKey: 32,
+  encryptionPublicKey: 32,
+  sealOverhead: 48,
   secretKey: 32,
   signature: 64,
   hash: 32,

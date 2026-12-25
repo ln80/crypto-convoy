@@ -114,7 +114,7 @@ describe("SP-11: teams survive an account key rotation", () => {
     const copied = await bundleOf(bob.vault);
     await bob.vault.rotate({ phrase: bob.recoveryPhrase, newPin: bob.pin });
     await aliceTeam.owner().rotate({ keep: ["bob"] });
-    expect((await accessOf(bob.store, "bob", 2))!.open(copied.pairs.encryption)).toHaveLength(32);
+    expect((await accessOf(bob.store, "bob", 2))!.open(copied)).toHaveLength(32);
   });
 
   it("SP-07: a rotation keeps each bundle's floor; a vault open and a re-key move it along the verified chain (D-52)", async () => {

@@ -10,7 +10,11 @@ import { world } from "./fixtures.js";
  * rotation (version 2, D-37). Without others, the team stays at version 1.
  */
 export async function team(...others: string[]) {
-  const w = world();
+  return teamIn(world(), ...others);
+}
+
+/** The same, in a world of the test's own (its settings). */
+export async function teamIn(w: ReturnType<typeof world>, ...others: string[]) {
   const alice = await w.account("alice");
   await alice.vault.createTeam("team-1");
   const aliceTeam = await alice.vault.openTeam("team-1");

@@ -11,8 +11,10 @@ import {
   rosterEntryOf,
   teamKeyVersionToJson,
 } from "../../src/records/team-key-version.js";
-import type { RecordStore } from "../../src/ports.js";
+import type { RecordStore, WriteOp } from "../../src/ports.js";
+import { createMemberKem, deriveKemKeyPair, memberKemToJson } from "../../src/records/member-kem.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
+import { POST_QUANTUM_SUITE } from "../../src/suites/registry.js";
 import { lib } from "../../src/suites/cc1/sodium.js";
 import type { KeyPair, Suite } from "../../src/suites/suite.js";
 import type { MemberBundle } from "../../src/team/context.js";
@@ -31,6 +33,12 @@ type Pairs = MemberBundle["pairs"];
 
 /** Someone's keys as a forged record names them: `published` gives the exact keys hash, else the hash of keys with a random recovery key. */
 type Named = { accountId: string; keys: Pairs; memberKeysVersion?: number; published?: MemberKeys };
+
+/** The public key a roster of `suite` seals to for these keys (§15.3). */
+function sealKey(suite: Suite, teamId: string, { accountId, keys, published, memberKeysVersion = 1 }: Named): Uint8Array {
+  if (!suite.kem) return keys.encryption.publicKey;
+  return deriveKemKeyPair(suite, { teamId, accountId, memberKeysVersion: published?.memberKeysVersion ?? memberKeysVersion }, keys.signing.secretKey).publicKey;
+}
 
 function hashOf(teamId: string, who: Named): Uint8Array {
   return keysHash(
@@ -53,11 +61,13 @@ export async function versionRecord(store: RecordStore, teamId: string, version:
 /** A version record signed with `signer` keys, chained after the served record `version − 1`. */
 export async function forgeVersion(
   store: RecordStore,
-  input: { teamId?: string; version: number; owners: Named[]; signer: Named; roster?: Named[] },
+  input: { teamId?: string; version: number; owners: Named[]; signer: Named; roster?: Named[]; suite?: Suite },
 ) {
   const teamId = input.teamId ?? "team-1";
   const previous = await versionRecord(store, teamId, input.version - 1);
-  const record = createTeamKeyVersion(cc1, {
+  // In the team's own suite by default: a cc1 version after a switch is refused for that alone (§15.3).
+  const suite = input.suite ?? previous.suite;
+  const record = createTeamKeyVersion(suite, {
     teamId,
     version: input.version,
     prevHash: recordHash(previous),
@@ -68,7 +78,7 @@ export async function forgeVersion(
         accountId: who.accountId,
         memberKeysVersion: who.published?.memberKeysVersion ?? who.memberKeysVersion ?? 1,
         keysHash: hashOf(teamId, who),
-        encryptionPublicKey: who.keys.encryption.publicKey,
+        encryptionPublicKey: sealKey(suite, teamId, who),
       }),
     ),
     createdAt: 1,
@@ -129,14 +139,21 @@ export function forgeMemberKeys(
   );
 }
 
+/** The `member-kem` of keys someone else holds, as whoever made them would publish it (§15.2). */
+export function kemOp(keys: Pairs, accountId: string, memberKeysVersion: number, teamId = "team-1"): WriteOp {
+  const record = createMemberKem(POST_QUANTUM_SUITE, { teamId, accountId, memberKeysVersion } as MemberKeys, keys.signing.secretKey);
+  return { op: "create", key: { type: "member-kem", teamId, accountId, memberKeysVersion }, record: memberKemToJson(record) };
+}
+
 /**
  * What gives `accountId` team key `version`, as the store serves it: its roster entry (§4.5,
- * D-37). `open` uses the given encryption keys; `null` when it holds nothing.
+ * D-37). `open` uses a bundle's keys, in the version's suite; `null` when it holds nothing.
  */
 export async function accessOf(store: RecordStore, accountId: string, version: number, teamId = "team-1") {
   const record = await versionRecord(store, teamId, version);
   const entry = rosterEntryOf(record, accountId);
-  return entry ? { memberKeysVersion: entry.memberKeysVersion, open: (pair: KeyPair) => openRosterEntry(record, entry, pair) } : null;
+  return entry ? { memberKeysVersion: entry.memberKeysVersion, open: ({ published, pairs }: Pick<MemberBundle, "published" | "pairs">) =>
+    openRosterEntry(record, entry, record.suite.kem ? deriveKemKeyPair(record.suite, published, pairs.signing.secretKey) : pairs.encryption) } : null;
 }
 
 /**

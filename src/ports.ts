@@ -6,6 +6,8 @@ export type RecordKey =
   | AccountKeyWrapKey
   | { type: "member-keys"; teamId: string; accountId: string; memberKeysVersion: number }
   | MemberKeysWrapKey
+  /** The post-quantum draft's (§15.2): written only by its account, once, for `member-keys` that exist or come in the same batch. */
+  | { type: "member-kem"; teamId: string; accountId: string; memberKeysVersion: number }
   | { type: "team-key-version"; teamId: string; version: number }
   | { type: "item"; teamId: string; itemId: string }
   | { type: "inbox"; teamId: string; inboxId: string };
@@ -24,6 +26,8 @@ export type RecordQuery =
   | { type: "account-key-wrap"; accountId: string; accountKeyVersion: number }
   | { type: "member-keys-wrap"; accountId: string; accountKeyVersion: number }
   | { type: "member-keys"; teamId: string; accountId?: string }
+  /** Asked only with `postQuantum` on, or in a team already in the post-quantum suite (§15.2). */
+  | { type: "member-kem"; teamId: string; accountId?: string }
   /** Versions `fromVersion` to `toVersion`, both inclusive; a store may return more, never fewer (§12, review 079 A). */
   | { type: "team-key-version"; teamId: string; fromVersion: number; toVersion?: number };
 
@@ -144,12 +148,19 @@ export interface Settings {
   readonly maxBufferedSize?: number;
   /** The pinned OPRF public keys; without them, every PIN operation is `UNSUPPORTED_VERSION` (D-53). */
   readonly oprf?: OprfSettings;
+  /**
+   * Moves teams to the post-quantum suite (§15, a draft: never in a released product). Off by
+   * default. Turn it on once every client of the product reads that suite: a team switches when
+   * all its members have published a key, and never goes back, whatever this setting becomes.
+   */
+  readonly postQuantum?: boolean;
 }
 
 export interface ResolvedSettings {
   readonly argon2: { readonly write: Argon2Cost; readonly min: Argon2Cost };
   readonly maxBufferedSize: number;
   readonly oprf: { readonly keys: ReadonlyMap<number, Uint8Array>; readonly writeKeyId: number | null };
+  readonly postQuantum: boolean;
 }
 
 const MiB = 1024 * 1024;
@@ -173,7 +184,9 @@ export function resolveSettings(settings: Settings = {}): ResolvedSettings {
   const maxBufferedSize = settings.maxBufferedSize ?? 64 * MiB;
   if (!within(min, FLOOR) || !within(write, min)) throw malformed();
   if (!Number.isSafeInteger(maxBufferedSize) || maxBufferedSize < 1) throw malformed();
-  return { argon2: { write, min }, maxBufferedSize, oprf: resolveOprf(settings.oprf) };
+  const postQuantum = settings.postQuantum ?? false;
+  if (typeof postQuantum !== "boolean") throw malformed();
+  return { argon2: { write, min }, maxBufferedSize, oprf: resolveOprf(settings.oprf), postQuantum };
 }
 
 /** Key ids are u32; each key is 32 bytes (checked as a point by the suite); `writeKeyId` must have one. */
