@@ -380,6 +380,7 @@ Freeze candidate when two reviews in a row, in different modes, at least one `ad
 | 092-F | Hardening | — | Fixed | A test for the wipe of a wrapped key of the wrong length |
 | 092-G | Hardening | Low | Fixed | `share.v1.json`: refused envelopes and link encodings |
 | 093-A | Overclaim | Low | Fixed | §7.3, TH-23, D-71: a streamed read of forged parts fails only at its end (edit) |
+| 096-A | Spec cost | Low | Fixed | D-73: `overview` and `reconcile` read the history only when an active account waits for access; narrows 061-B (plan 049) |
 
 ## Residuals
 
@@ -452,5 +453,6 @@ Accepted or partly mitigated risks, from the threat model's dispositions and the
 | D-45, D-70 | A8 with an earlier copy | Records handed out before a leaked phrase was replaced still open with it (review 085 B) | The copy is sealed to the phrase of its time; the user deletes it | — |
 | TH-37, D-60 | A11 or A2 | Foreign keys a `warnings()` call already saw go unreported if the team's wraps are deleted or withheld before its second listing (review 087 A) | The same deletion before the call hides the team anyway; reporting it would raise a false theft alarm on every honest rotation made meanwhile | An account-wide store query for published keys (TH-37) |
 | TH-23, D-71 | A10 | A `shareId` used again brings its revoked link back (review 089 H) | The secret is derived from the ids; random ids never repeat | — |
+| SP-12, D-73 | A2 | The hidden newer keys of a former member, or of a current holder, aren't noticed by a quiet `reconcile` (review 096 A) | Nothing is decided from them: every approval, and any check while that account waits for access, still refuses the retired keys | Key transparency |
 
 Out of scope or by design, not revisited: TH-16, TH-26, TH-27, TH-28, TH-35. (TH-31 has a row since review 049 A.)

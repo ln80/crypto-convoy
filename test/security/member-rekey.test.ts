@@ -232,6 +232,28 @@ describe("SP-12: keys published under the account by someone else never block th
     await expect(again.owner().approve([retired])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
     expect(alice.store.commits.length).toBe(commits);
   });
+
+  it("Limit: hidden newer keys of a former member go unnoticed until someone lets them back in (D-73)", async () => {
+    const { members, aliceTeam } = await team("bob");
+    const alice = members.alice!;
+    const bob = members.bob!;
+    await bob.vault.rekey("team-1", { phrase: bob.recoveryPhrase });
+    await aliceTeam.owner().reconcile(["alice", "bob"]);
+    const retired = await keysHandle(aliceTeam, "bob", 1);
+    await aliceTeam.owner().remove(["bob"]);
+    const [quiet, listed, approving] = [await alice.vault.openTeam("team-1"), await alice.vault.openTeam("team-1"), await alice.vault.openTeam("team-1")];
+    alice.store.hideInList({ type: "member-keys" }, { accountId: "bob", memberKeysVersion: 2 });
+
+    // bob isn't active: nothing is decided about that account, so nothing is read, reported or written.
+    const commits = alice.store.commits.length;
+    expect(await quiet.owner().reconcile(["alice"])).toMatchObject({ removed: [], approvedRekeys: [], needsHuman: [] });
+    // Active again, the retired keys are refused, by reconcile and by an approval in a session that ran no overview.
+    await expect(listed.owner().reconcile(["alice", "bob"])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    await expect(approving.owner().approve([retired])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    // The session whose quiet check passed refuses them too.
+    await expect(quiet.owner().approve([retired])).rejects.toMatchObject({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+    expect(alice.store.commits.length).toBe(commits);
+  });
 });
 
 describe("SP-12: warnings() reports foreign keys from one shared read (D-43, D-58, plan 046)", () => {

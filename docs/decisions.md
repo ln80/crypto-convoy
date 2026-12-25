@@ -996,3 +996,18 @@ Rejected:
 - **A passcode in the derivation** (D-22's split keys): it needs an evaluation budget for people with no account. A later `v` of `share` can add it.
 
 Consequence: a product decision. What it closes takes two events, a leaked link and a later leak of the content, which the threat model accepted (TH-23). No suite, stored record, released link or key store rule changes. For new links, integrations have four duties ([integration guide](integration.md#share-links)): store and gate the `share` record; give outsiders an item only through an active link, older links included; destroy the record to revoke; never reuse a `shareId`. Ending a share doesn't take back what someone who opened it kept, and removing a member ends no link (SP-27 Limits).
+
+## D-73: The owner's check reads the history only when someone waits for access
+
+Status: Accepted. Narrows the check of review 061 B. Measured in `.agents/reviews/096-integration-cost.md`.
+
+Problem: every overview and `reconcile` read the team's chain down to version 1, once per device session, to refuse retired keys (review 061 B). An integration runs `reconcile` at every owner session (SP-22), so each one downloaded the whole history even with nothing to decide: 135 KB for 20 members and 20 versions, 3.2 MB for 100 and 100. The history only grows.
+
+Decision: an overview or `reconcile` reads the older rosters only when an account of the active list has published keys and doesn't hold the current version (§6.9). An approval reads them always, as before, whoever asks for it.
+
+Rejected:
+- **A device cache of the history:** new local state to save a read that mostly isn't needed.
+- **A server hint saying whether anything changed:** the active list and the current roster already tell.
+- **Dropping the check from the overview:** an owner would be shown an outdated account's retired keys as its newest, and learn only at the approval.
+
+Consequence: a quiet check costs one listing of the team's member keys. No port, format, error or duty changes. What is lost is an early sign: a server hiding the newer keys of an account that isn't active, or that holds the current version, goes unnoticed until that account waits for access or is approved. It gains nothing meanwhile, since every approval still refuses retired keys (SP-12), and the keys the current version is sealed to are still checked against its roster (SP-23).
