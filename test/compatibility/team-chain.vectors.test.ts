@@ -30,7 +30,7 @@ const pairOf = (member: string) => {
   const secret = unhex(v.accounts[member]!.encryptionSecretKey);
   return { publicKey: cc1.encryptionPublicKey(secret), secretKey: secret };
 };
-const ownHash = (member: string) => keysHash(cc1, memberKeys.find((m) => m.accountId === member)!);
+const ownHash = (member: string) => keysHash(memberKeys.find((m) => m.accountId === member)!);
 const honest = verifyChain({ records: [1, 2, 3].map((n) => parseTeamKeyVersion(recordOf(n), { teamId: v.teamId })), anchors: [], memberKeys });
 
 describe("team-key.v1: chain", () => {
@@ -48,7 +48,7 @@ describe("team-key.v1: chain", () => {
 
 describe("team-key.v1: member keys", () => {
   it("recomputes each keys hash", () => {
-    for (const m of memberKeys) expect(tohex(keysHash(cc1, m))).toBe(v.keysHashes[m.accountId]);
+    for (const m of memberKeys) expect(tohex(keysHash(m))).toBe(v.keysHashes[m.accountId]);
     for (const m of memberKeys) {
       expect(tohex(m.recoveryPublicKey)).toBe(tohex(cc1.signingKeyPair(unhex(v.accounts[m.accountId]!.recoverySeed)).publicKey));
     }

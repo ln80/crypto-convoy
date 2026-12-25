@@ -4,7 +4,6 @@ import type { WriteOp } from "../ports.js";
 import type { SignerRef } from "../records/common.js";
 import { keysHash, type MemberKeys } from "../records/member-keys.js";
 import { createTeamKeyVersion, recordHash, teamKeyVersionToJson, type TeamKeyVersion } from "../records/team-key-version.js";
-import type { Suite } from "../suites/suite.js";
 import type { TeamPorts } from "./context.js";
 
 /** One set of keys an account receives a version with: its published `member-keys` record, pinned by hash. */
@@ -16,11 +15,11 @@ export interface Recipient {
   readonly encryptionPublicKey: Uint8Array;
 }
 
-export function recipientFromKeys(suite: Suite, keys: MemberKeys): Recipient {
+export function recipientFromKeys(keys: MemberKeys): Recipient {
   return {
     accountId: keys.accountId,
     memberKeysVersion: keys.memberKeysVersion,
-    keysHash: keysHash(suite, keys),
+    keysHash: keysHash(keys),
     signingPublicKey: keys.signingPublicKey,
     encryptionPublicKey: keys.encryptionPublicKey,
   };

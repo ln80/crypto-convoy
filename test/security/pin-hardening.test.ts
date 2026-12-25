@@ -26,7 +26,7 @@ describe("SP-08: a PIN guess needs a server evaluation", () => {
     const kdf = wrap.kdf!;
     const a = cc1.passwordHash(new TextEncoder().encode("1234"), kdf.salt, kdf.opslimit, kdf.memlimit);
     for (const y of [new Uint8Array(64), cc1.hash(a)]) {
-      const guess = cc1.keyedHash(a, labelled("pin-key", string("alice"), bytes(y)));
+      const guess = cc1.keyedHash(a, labelled(cc1, "pin-key", string("alice"), bytes(y)));
       expect(() => openAccountKeyWrap(wrap, guess)).toThrow(code("WRONG_CREDENTIAL"));
     }
     expect(() => openAccountKeyWrap(wrap, a)).toThrow(code("WRONG_CREDENTIAL"));

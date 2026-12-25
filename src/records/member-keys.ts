@@ -51,9 +51,12 @@ const keysFields = (r: PublicKeys): Field[] => [
 
 const signedFields = (r: Keys): Field[] => [...keysFields(r), u64(r.createdAt)];
 
-/** The hash rosters pin (§4.2). */
-export function keysHash(suite: Suite, keys: PublicKeys): Uint8Array {
-  return suite.hash(labelled("member-keys-hash", ...keysFields(keys)));
+/**
+ * The hash rosters pin (§4.2), in the suite of the `member-keys` record itself: whatever suite the
+ * roster is written in, every reader gets the same hash.
+ */
+export function keysHash(keys: PublicKeys & Pick<MemberKeys, "suite">): Uint8Array {
+  return keys.suite.hash(labelled(keys.suite, "member-keys-hash", ...keysFields(keys)));
 }
 
 export interface MemberKeysProofs {

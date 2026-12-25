@@ -28,7 +28,7 @@ export class FakeOprfServer implements OprfService {
     if (!Number.isInteger(request.oprfKeyId) || request.oprfKeyId < 1 || request.oprfKeyId > this.#newestKeyId) throw new Error("unknown OPRF key");
     const { secretKey } = await this.#key(request.oprfKeyId);
     // `info` from the account charged, never from the request (scope rule 2); the proof nonce from libsodium.
-    const info = labelled("pin-oprf", string(request.accountId));
+    const info = labelled(CURRENT_SUITE, "pin-oprf", string(request.accountId));
     const rng = (length?: number) => CURRENT_SUITE.randomBytes(length ?? 32) as Uint8Array<ArrayBuffer>;
     const { evaluated, proof } = ristretto255_oprf.poprf(info).blindEvaluate(secretKey, request.blindedElement, rng);
     return { evaluatedElement: evaluated, proof };
@@ -64,7 +64,7 @@ export class FakeOprfServer implements OprfService {
     let key = this.#keys.get(oprfKeyId);
     if (!key) {
       await ready();
-      key = ristretto255_oprf.poprf(new Uint8Array(0)).deriveKeyPair(CURRENT_SUITE.randomBytes(32), labelled("pin-oprf"));
+      key = ristretto255_oprf.poprf(new Uint8Array(0)).deriveKeyPair(CURRENT_SUITE.randomBytes(32), labelled(CURRENT_SUITE, "pin-oprf"));
       this.#keys.set(oprfKeyId, key);
     }
     return key;

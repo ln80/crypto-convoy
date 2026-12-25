@@ -57,6 +57,7 @@ const rosterContext = (version: number, keysHash: Uint8Array) => [u32(version), 
 /** The signed payload; the record hash is BLAKE2b-256 of it (§4.5). */
 export function teamKeyVersionPayload(suite: Suite, r: Unsigned): Uint8Array {
   return labelled(
+    suite,
     "team-key-version",
     string(r.teamId),
     u32(r.version),

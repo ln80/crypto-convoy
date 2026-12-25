@@ -252,7 +252,7 @@ describe("SP-07: anchors written outside the vault can't choose the chain (D-52)
     const m = await bundleOf(mallory.vault);
     const v = await bundleOf(t.members.bob!.vault);
     const entry = (accountId: string, b: typeof m) => ({
-      accountId, memberKeysVersion: b.memberKeysVersion, keysHash: keysHash(cc1, b.published), encryptionPublicKey: b.pairs.encryption.publicKey,
+      accountId, memberKeysVersion: b.memberKeysVersion, keysHash: keysHash(b.published), encryptionPublicKey: b.pairs.encryption.publicKey,
     });
     const json = teamKeyVersionToJson(
       createTeamKeyVersion(cc1, {

@@ -14,7 +14,7 @@ export interface KeysHandle {
 
 /** The handle naming exactly `keys` (D-55). */
 export function handleOf(keys: MemberKeys): KeysHandle {
-  return { accountId: keys.accountId, memberKeysVersion: keys.memberKeysVersion, keysHash: toBase64url(keysHash(keys.suite, keys)) };
+  return { accountId: keys.accountId, memberKeysVersion: keys.memberKeysVersion, keysHash: toBase64url(keysHash(keys)) };
 }
 
 /**

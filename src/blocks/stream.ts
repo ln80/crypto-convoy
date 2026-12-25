@@ -25,7 +25,7 @@ export function streamEncrypt(
   context: readonly Field[],
   plaintext: Uint8Array,
 ): EncryptedStream {
-  const ad = labelled(name, ...context);
+  const ad = labelled(suite, name, ...context);
   const { streamChunk } = suite.sizes;
   const push = suite.streamPush(key);
   const parts = [push.header];
@@ -51,7 +51,7 @@ export async function* streamEncryptChunks(
   source: AsyncIterable<Uint8Array>,
   onComplete: (result: { size: number; hash: Uint8Array }) => void,
 ): AsyncGenerator<Uint8Array, void, undefined> {
-  const ad = labelled(name, ...context);
+  const ad = labelled(suite, name, ...context);
   const { streamChunk } = suite.sizes;
   const push = suite.streamPush(key);
   const hasher = suite.hasher();
@@ -92,7 +92,7 @@ class ChunkReader {
   constructor(suite: Suite, key: Uint8Array, name: Label, context: readonly Field[]) {
     this.#suite = suite;
     this.#key = key;
-    this.#ad = labelled(name, ...context);
+    this.#ad = labelled(suite, name, ...context);
   }
 
   get headerSize() {

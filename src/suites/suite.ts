@@ -1,6 +1,11 @@
 /** A fixed set of primitives, named by the `suite` field of every record (§2, §10). */
 export interface Suite {
   readonly id: string;
+  /**
+   * Starts every label (§1), so a payload made in one suite is never accepted in another. Frozen with
+   * the suite: signatures, hashes and ciphertexts already stored contain it.
+   */
+  readonly labelPrefix: string;
   readonly sizes: {
     readonly key: number;
     readonly nonce: number;

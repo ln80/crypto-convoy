@@ -16,7 +16,7 @@ export function wrap(
   plaintext: Uint8Array,
 ): Wrapped {
   const nonce = suite.randomBytes(suite.sizes.nonce);
-  return { nonce, ciphertext: suite.aeadEncrypt(key, nonce, labelled(name, ...context), plaintext) };
+  return { nonce, ciphertext: suite.aeadEncrypt(key, nonce, labelled(suite, name, ...context), plaintext) };
 }
 
 /** Throws `DECRYPTION_FAILED`. Context ids come from what the caller expects (§3.1). */
@@ -27,7 +27,7 @@ export function unwrap(
   context: readonly Field[],
   wrapped: Wrapped,
 ): Uint8Array {
-  return suite.aeadDecrypt(key, wrapped.nonce, labelled(name, ...context), wrapped.ciphertext);
+  return suite.aeadDecrypt(key, wrapped.nonce, labelled(suite, name, ...context), wrapped.ciphertext);
 }
 
 /** BLAKE2b-256(nonce ‖ ciphertext): how signatures and other wraps bind a wrap (§4.5, §4.7). */

@@ -5,7 +5,7 @@ import { trustFailure } from "../errors.js";
 import type { Suite } from "../suites/suite.js";
 
 export function sign(suite: Suite, secretKey: Uint8Array, name: Label, fields: readonly Field[]): Uint8Array {
-  return suite.sign(secretKey, labelled(name, ...fields));
+  return suite.sign(secretKey, labelled(suite, name, ...fields));
 }
 
 /** Throws `TRUST_FAILURE` (`bad_signature`). */
@@ -16,7 +16,7 @@ export function verify(
   fields: readonly Field[],
   signature: Uint8Array,
 ): void {
-  verifyPayload(suite, publicKey, labelled(name, ...fields), signature);
+  verifyPayload(suite, publicKey, labelled(suite, name, ...fields), signature);
 }
 
 /** For records whose payload is also hashed (§4.5). Throws `TRUST_FAILURE` (`bad_signature`). */

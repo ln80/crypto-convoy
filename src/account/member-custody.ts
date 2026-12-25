@@ -208,7 +208,7 @@ export function newTeamOps(
         accountId: account.accountId,
         // The version the keys were numbered with: 1 unless keys were already published under the account (§6.3, §5.9).
         memberKeysVersion,
-        keysHash: keysHash(suite, bundle.published),
+        keysHash: keysHash(bundle.published),
         encryptionPublicKey: bundle.pairs.encryption.publicKey,
       },
     ],
@@ -345,7 +345,7 @@ async function maintainBundles(
       ops.push({ op: "replace", key: { type: "member-keys-wrap", ...context }, record: memberKeysWrapToJson(createMemberKeysWrap(suite, context, account.key, raw)) });
       kept = { ...newest, floor };
     }
-    const hash = keysHash(suite, newest.published);
+    const hash = keysHash(newest.published);
     const held = tip.roster.some(
       (e) => e.accountId === accountId && e.memberKeysVersion === newest.memberKeysVersion && suite.equal(e.keysHash, hash),
     );

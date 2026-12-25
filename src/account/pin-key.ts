@@ -35,7 +35,7 @@ export async function derivePinKey(
   let blind: Uint8Array | undefined;
   try {
     a = suite.passwordHash(pin, kdf.salt, kdf.opslimit, kdf.memlimit);
-    const info = labelled("pin-oprf", string(accountId));
+    const info = labelled(suite, "pin-oprf", string(accountId));
     const blinded = suite.oprfBlind(a, info, publicKey);
     blind = blinded.blind;
     const { blindedElement, tweakedKey } = blinded;
@@ -45,7 +45,7 @@ export async function derivePinKey(
     );
     if (!(evaluated?.evaluatedElement instanceof Uint8Array) || !(evaluated.proof instanceof Uint8Array)) throw malformed();
     const y = suite.oprfFinalize(a, info, blind, blindedElement, evaluated, tweakedKey);
-    const pinKey = suite.keyedHash(a, labelled("pin-key", string(accountId), bytes(y)));
+    const pinKey = suite.keyedHash(a, labelled(suite, "pin-key", string(accountId), bytes(y)));
     suite.wipe(y);
     return pinKey;
   } finally {

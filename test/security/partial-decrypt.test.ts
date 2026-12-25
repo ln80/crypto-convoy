@@ -18,7 +18,7 @@ import { team } from "../support/teams.js";
 const CHUNK = cc1.sizes.streamChunk;
 const key = cc1.randomBytes(32);
 const context = [string("team-1"), string("item-1")];
-const ad = labelled("item-part", ...context);
+const ad = labelled(cc1, "item-part", ...context);
 const failed = expect.objectContaining({ code: "DECRYPTION_FAILED" });
 
 /** A stream with chosen tags, built with raw libsodium to produce what the library never writes. */

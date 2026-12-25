@@ -13,7 +13,7 @@ export function seal(
   context: readonly Field[],
   body: Uint8Array,
 ): Uint8Array {
-  return suite.seal(publicKey, labelled(name, ...context, bytes(body)));
+  return suite.seal(publicKey, labelled(suite, name, ...context, bytes(body)));
 }
 
 /** Throws `DECRYPTION_FAILED`, also when the label or context differs or bytes follow `body`. */
@@ -26,7 +26,7 @@ export function open(
 ): Uint8Array {
   const message = suite.sealOpen(keyPair, sealed);
   try {
-    const prefix = labelled(name, ...context);
+    const prefix = labelled(suite, name, ...context);
     if (!sameBytes(message.subarray(0, prefix.length), prefix)) throw decryptionFailed();
     const reader = new Reader(message.subarray(prefix.length));
     const body = reader.bytes();

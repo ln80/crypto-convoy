@@ -77,7 +77,7 @@ export function verifyChain(input: {
     // Every roster entry names keys its account published (§4.5 rule 4, D-46).
     for (const entry of record.roster) {
       const published = memberKeys.find((m) => m.accountId === entry.accountId && m.memberKeysVersion === entry.memberKeysVersion);
-      if (!published || !equal(entry.keysHash, keysHash(record.suite, published))) throw trustFailure("key_mismatch");
+      if (!published || !equal(entry.keysHash, keysHash(published))) throw trustFailure("key_mismatch");
     }
     for (const owner of record.owners) {
       // Owners hold the version they own, with the keys that carry their signing key (§4.5 rules 4–5).

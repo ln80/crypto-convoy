@@ -27,4 +27,4 @@ A suite bundles every primitive of a protocol version; records name it in `suite
 
 ## Before a second suite
 
-Nothing signs, wraps or hashes a record's `v` or `suite`: payloads carry the protocol label, and the chain's record hash excludes `suite` (review 059 G). Harmless with `cc1` alone; a second suite must bind its id, so a server can't relabel a record's suite.
+Nothing signs, wraps or hashes a record's `v` or `suite` field (review 059 G). What binds a suite is its `labelPrefix`, which starts every label: give a new suite one that contains its id, so a server can't relabel a record's suite. `cc1` keeps `crypto-convoy/v1/` forever. A hash of another record uses that record's own suite (`keysHash`, `recordHash`).

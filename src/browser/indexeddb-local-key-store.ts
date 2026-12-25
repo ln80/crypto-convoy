@@ -72,7 +72,7 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
 
   async function put(id: string, name: Label, context: string[], plaintext: Uint8Array) {
     const iv = CURRENT_SUITE.randomBytes(IV);
-    const ad = labelled(name, ...context.map(string));
+    const ad = labelled(CURRENT_SUITE, name, ...context.map(string));
     const ciphertext = new Uint8Array(await subtle.encrypt({ name: "AES-GCM", iv: view(iv), additionalData: view(ad) }, wrappingKey, view(plaintext)));
     CURRENT_SUITE.wipe(plaintext);
     const tx = db.transaction(VALUES, "readwrite");
@@ -88,7 +88,7 @@ export async function createIndexedDbLocalKeyStore(options: IndexedDbLocalKeySto
       const iv = outer.bytes();
       const ciphertext = outer.bytes();
       outer.end();
-      const ad = labelled(name, ...context.map(string));
+      const ad = labelled(CURRENT_SUITE, name, ...context.map(string));
       return new Reader(new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: view(iv), additionalData: view(ad) }, wrappingKey, view(ciphertext))));
     } catch {
       // Never read as absent: a lost anchor would mean first-contact trust again (SP-07).

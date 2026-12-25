@@ -26,7 +26,7 @@ export function sampleRecords() {
     pairs.signing.secretKey,
     { recoverySigningSecretKey: recovery.secretKey },
   );
-  const hash = keysHash(suite, memberKeys);
+  const hash = keysHash(memberKeys);
   const version = createTeamKeyVersion(suite, {
     teamId: "team-1", version: 1, prevHash: new Uint8Array(32), owners: [signer], createdAt: 1,
     roster: [{ accountId: "alice", memberKeysVersion: 1, keysHash: hash, encryptionPublicKey: pairs.encryption.publicKey }],
