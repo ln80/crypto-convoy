@@ -68,7 +68,8 @@ export type HumanReason = "awaiting-approval" | "outdated" | "rekey-unproven" | 
 
 /**
  * What `reconcile` leaves to a human, with the handle to approve if that's the answer. For
- * `no-post-quantum-key` it isn't yet: the account must first open the team, which publishes its key (§15.2).
+ * `no-post-quantum-key` it isn't yet: the account must first open the team, which publishes its key, or make new keys if someone
+ * else published one for them (`foreign-member-keys`, §15.2).
  */
 export interface NeedsHuman {
   readonly accountId: string;

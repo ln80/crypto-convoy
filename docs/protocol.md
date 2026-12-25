@@ -1145,9 +1145,9 @@ Reader checks: the signature verifies with the `signingPublicKey` of the `member
 
 **Publishing (vault).** With `postQuantum` on (§15.6), or in a team whose current version is in this suite:
 - keys being created (§5.9) publish their `member-kem` in the same batch as their `member-keys` record;
-- keys already published get theirs when the vault opens or exports the team (§5.8 step 3), after the chain verifies, unless the current version is already in this suite with those keys in its roster. The vault reads the record first and writes only if there is none. A refused write changes nothing else: the team still opens.
+- keys already published get theirs when the vault opens or exports the team (§5.8 step 3), after the chain verifies, for the keys the current version is sealed to and for the newest. The vault reads the record first and writes only if there is none, in a switched team too: an owner key thief can switch a team while a member has no record, and the record is what lets the next honest rotation keep that member. That holds when the account's own entry doesn't open, which is what such a version gives it: the vault publishes, then reports the failure. A refused write changes nothing else: the team still opens.
 
-With `postQuantum` on, a published record that isn't the one the vault derives is reported by `warnings()` as `foreign-member-keys`; new member keys replace it (§6.8).
+With `postQuantum` on, a published record that isn't the one the vault derives is reported by `warnings()` as `foreign-member-keys`; new member keys replace it (§6.8). With the setting off nothing is reported, in a switched team too: turn it on for every client once teams have switched.
 
 **Server rule.** Identity: team, account, `memberKeysVersion`. Write-once, never deleted. Written only by its account, and only for a `member-keys` record that exists or is created in the same batch: otherwise someone with the account's session could write junk ahead of the next keys and make every re-key fail. Readable by the team's members. `RecordStore.list` gains a query for a team's `member-kem` records.
 
@@ -1168,11 +1168,11 @@ The layout of §4.5 is unchanged. In this suite:
 
 - **Never back.** Reader check, after §4.5 check 3: a `cc1` version after a version in this suite is `TRUST_FAILURE` (`chain_conflict`).
 - **New teams** (§6.3) start in this suite with `postQuantum` on: version 1 and the creator's `member-kem` go in the creation batch.
-- **In a switched team,** keys with no valid `member-kem` can't be approved. `approve`, `rotate` and `setOwners` refuse them with `MALFORMED_RECORD`, before anything is written. `reconcile` drops that approval and reports it (`no-post-quantum-key`): the account keeps the keys it holds, and removals still go ahead. A recipient's **held** keys with no valid record are `TRUST_FAILURE` (`key_mismatch`): they had one when the current version was sealed to them, so the server is hiding it.
-- **`reconcile` switches the team:** with `postQuantum` on, when steps 1 and 2 of §6.9 find nothing and the table above allows it, it runs one rotation keeping every holder and every key. Nobody gains or loses access (SP-22).
+- **In a switched team,** keys with no valid `member-kem` can't be approved. `approve`, `rotate` and `setOwners` refuse them with `MALFORMED_RECORD`, before anything is written. `reconcile` drops that approval and reports it (`no-post-quantum-key`): the account keeps the keys it holds, and removals still go ahead. A recipient's **held** keys with no valid record are `TRUST_FAILURE` (`key_mismatch`): an honest owner sealed the current version to one, so the server is hiding it, or a stolen owner key signed that version (TH-17). In the second case the account publishes its key when it next opens the team, and the rotation then works.
+- **`reconcile` switches the team:** with `postQuantum` on, when steps 1 and 2 of §6.9 find nothing and the table above allows it, it runs one rotation keeping every holder and every key. Nobody gains or loses access (SP-22), except an account whose copied keys signed a `member-kem` of a thief's (TH-13).
 - **Overview:** `suite`, the current version's, and `withoutPostQuantumKey`, the accounts holding the current version or awaiting approval with no valid `member-kem`.
 
-The owner's client lists the team's `member-kem` records only when it builds a rotation or an overview, with `postQuantum` on or in a switched team. Members never read them. With 36-byte ids a record holds about 220 members; **the documented limit is 200**. A larger team stays `cc1`.
+The owner's client lists the team's `member-kem` records only when it builds a rotation or an overview, with `postQuantum` on or in a switched team. Members never read them. With 36-byte ids a record holds about 220 members; **the documented limit is 200**. A team whose record doesn't fit stays `cc1`; between the two, a team still switches. A switched team never goes back, so it can't outgrow the limit: a rotation whose record would pass 384 KiB is `MALFORMED_RECORD`, and members must leave before others join. A product whose teams may grow past it keeps the setting off.
 
 ### 15.4 Inboxes and submissions
 

@@ -268,6 +268,9 @@ describe("cc1-xwing.draft1: replayed by the library", () => {
   it.each(v.memberKemRefused)("member-kem refused, and missing in a list: $name", (c) => {
     expect(outcomeOf(() => parseMemberKem(c.record, keysOf("alice")))).toEqual(expected(c));
     expect(listedMemberKem([c.record], keysOf("alice"))).toBeUndefined();
+    // Nor does it hide the real one beside it.
+    const real = v.memberKem.find((k) => k.record.accountId === "alice")!.record;
+    expect(listedMemberKem([c.record, real], keysOf("alice"))).toBeDefined();
   });
 
   it.each(v.otherRecordsRefused)("never in this suite: $name", (c) =>

@@ -202,21 +202,35 @@ function memberKemOp({ published, pairs }: Pick<MemberBundle, "published" | "pai
 
 /**
  * Publishes the post-quantum key of keys already published (§15.2), after the chain was verified up
- * to `tip`: for the keys the current version is sealed to, so the team can switch, and for the newest,
- * so they can be approved. Best effort: the team opens whatever the store answers.
+ * to `tip`: for the keys the current version is sealed to, so the team can switch and an honest
+ * rotation can keep them after a thief's (review 095 A), and for the newest, so they can be approved.
+ * Best effort: the team opens whatever the store answers.
  */
 async function publishMemberKems(ports: AccountPorts, teamId: string, bundles: readonly MemberBundle[], tip: TeamKeyVersion): Promise<void> {
   if (!ports.settings.postQuantum && !tip.suite.kem) return;
   for (const [i, bundle] of bundles.entries()) {
     const { accountId, memberKeysVersion } = bundle.published;
     const held = tip.roster.some((e) => e.accountId === accountId && e.memberKeysVersion === memberKeysVersion);
-    if (held ? tip.suite.kem !== undefined : i > 0) continue;
+    if (!held && i > 0) continue;
     try {
       const known = await callPort(() => ports.store.get({ type: "member-kem", teamId, accountId, memberKeysVersion }));
-      if (known === null || known === undefined) await callPort(() => ports.store.commit([memberKemOp(bundle)]));
+      if (known !== null && known !== undefined) continue;
+      // Built outside the port call: a wiped key is a bug to surface, never a store failure to ignore.
+      const op = memberKemOp(bundle);
+      await callPort(() => ports.store.commit([op]));
     } catch (error) {
       if (!isConvoyError(error) && !(error instanceof StoreConflictError)) throw error;
     }
+  }
+}
+
+/** The same for a team whose roster entry didn't open, from a chain verified here. Best effort. */
+async function publishAfterFailure(ports: AccountPorts, accountId: string, teamId: string, bundles: readonly MemberBundle[], roots: readonly Anchor[]): Promise<void> {
+  try {
+    const chain = await loadChain(ports, accountId, teamId, bundles, roots);
+    await publishMemberKems(ports, teamId, bundles, chain.records.at(-1)!);
+  } catch (error) {
+    if (!isConvoyError(error)) throw error;
   }
 }
 
@@ -292,7 +306,16 @@ export async function openSession(ports: AccountPorts, account: OpenAccount, tea
     throw error;
   }
   const vault = await vaultAnchorOf(ports, account.accountId, teamId);
-  const session = await TeamSession.open(teamPorts(ports), account.accountId, teamId, bundles, vault ? [vault] : []);
+  const roots = vault ? [vault] : [];
+  let session: TeamSession;
+  try {
+    session = await TeamSession.open(teamPorts(ports), account.accountId, teamId, bundles, roots);
+  } catch (error) {
+    // An entry that doesn't open: the owner may have had no key to seal to (§15.2). The keys still
+    // get theirs, so that an honest rotation can include them; the error stands.
+    if (isConvoyError(error, "DECRYPTION_FAILED")) await publishAfterFailure(ports, account.accountId, teamId, bundles, roots);
+    throw error;
+  }
   if (bundles.length > 0 && session.state !== "unverified") {
     const internals = sessionInternals(session);
     const tip = internals.current();

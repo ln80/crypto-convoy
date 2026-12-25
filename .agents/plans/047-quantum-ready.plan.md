@@ -212,3 +212,10 @@ At the freeze, §15 stays its own section and loses its draft label: folding it 
 - The recorded-data attacker of SP-28, and its control on a team that never switched.
 - The key-lifetime sweep watched `cc1`'s functions only, so it would have missed a wiped key used in the new suite: it watches both.
 - With the setting off: every released vector replays unchanged, and no record or request names the suite.
+
+**Step 8, adversarial review (2026-12-25).** [Review 095](../reviews/095-adversarial-post-quantum.md), two fresh-context reviewers.
+
+- Nobody alone reads content or gets a key. A stolen owner key could block honest rotations: fixed, with three smaller defects and the spec's gaps.
+- Accepted, both in the ledger: an item written at the moment of the switch opens from its refused `cc1` write; a thief's or invalid `member-kem` costs a member a re-key.
+- About 20 rules had no test. Each has one now, proven by breaking the rule again.
+- Before the freeze: one more clean review in another mode, a cryptographer's reading of the derivation, real browsers and phones, and the final X-Wing standard.

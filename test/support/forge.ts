@@ -61,12 +61,12 @@ export async function versionRecord(store: RecordStore, teamId: string, version:
 /** A version record signed with `signer` keys, chained after the served record `version − 1`. */
 export async function forgeVersion(
   store: RecordStore,
-  input: { teamId?: string; version: number; owners: Named[]; signer: Named; roster?: Named[] },
+  input: { teamId?: string; version: number; owners: Named[]; signer: Named; roster?: Named[]; suite?: Suite },
 ) {
   const teamId = input.teamId ?? "team-1";
   const previous = await versionRecord(store, teamId, input.version - 1);
-  // In the team's own suite: a cc1 version after a switch is refused for that alone (§15.3).
-  const { suite } = previous;
+  // In the team's own suite by default: a cc1 version after a switch is refused for that alone (§15.3).
+  const suite = input.suite ?? previous.suite;
   const record = createTeamKeyVersion(suite, {
     teamId,
     version: input.version,

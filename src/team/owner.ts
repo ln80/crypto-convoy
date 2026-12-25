@@ -158,8 +158,8 @@ export class TeamOwner {
    */
   async setOwners(owners: readonly string[], options: Partial<RotationOptions> = {}): Promise<{ version: number; recipients: string[] }> {
     const keep = options.keep ?? (await this.#holders()).map((h) => h.accountId);
-    const { version, recipients } = (await this.#rotate({ ...options, keep }, owners))!;
-    return { version, recipients };
+    const { version, recipients } = await this.#rotate({ ...options, keep }, owners);
+    return { version: version!, recipients };
   }
 
   /** Accounts in the current roster that one of `ownerIds` signed: review them before removing those owners (§6.7 step 3). */
@@ -173,8 +173,8 @@ export class TeamOwner {
    * `MALFORMED_RECORD` (over the §2 bounds).
    */
   async rotate(options: RotationOptions): Promise<{ version: number; recipients: string[] }> {
-    const { version, recipients } = (await this.#rotate(options, undefined))!;
-    return { version, recipients };
+    const { version, recipients } = await this.#rotate(options, undefined);
+    return { version: version!, recipients };
   }
 
   async #apply(snapshot: MembershipSnapshot, plan: ReconcilePlan): Promise<ReconcileReport> {
@@ -182,9 +182,12 @@ export class TeamOwner {
     const keep = snapshot.holders.map((h) => h.accountId).filter((id) => !plan.remove.includes(id));
     // Keys published since the plan drop their approval, never the rest of the rotation (D-64).
     const done = await this.#rotate({ keep, approve: plan.approveRekeys }, undefined, { removals: plan.remove.length, switchSuite: plan.switchSuite });
-    if (!done) return report({ ...plan, approveRekeys: [] }, false, undefined);
     const approveRekeys = plan.approveRekeys.filter((h) => !done.dropped.includes(h.accountId));
-    return report({ ...plan, approveRekeys }, false, done.version);
+    // Reported as the plan does, when the key went missing since (§15.3, review 095 E).
+    const withoutKey = plan.approveRekeys
+      .filter((h) => done.withoutKey.includes(h.accountId))
+      .map((keys): NeedsHuman => ({ accountId: keys.accountId, reason: "no-post-quantum-key", keys, proof: "recovery" }));
+    return report({ ...plan, approveRekeys, needsHuman: [...plan.needsHuman, ...withoutKey] }, false, done.version);
   }
 
   /**
@@ -343,7 +346,7 @@ export class TeamOwner {
   }
 
   /** One set of keys per account: approved newest keys, or the keys it holds (§6.6 step 2). */
-  async #recipients(current: TeamKeyVersion, holders: readonly Holder[], options: RotationOptions, dropStale: boolean): Promise<{ recipients: Recipient[]; dropped: string[] }> {
+  async #recipients(current: TeamKeyVersion, holders: readonly Holder[], options: RotationOptions, dropStale: boolean): Promise<{ recipients: Recipient[]; dropped: string[]; withoutKey: string[] }> {
     const { suite } = this.#core.ports;
     // One listing of the team's keys, read here, after the rotation's catch-up, never an overview's: the
     // freshness check below needs what is published now (D-55, D-64, review 079 B). The rosters down to
@@ -357,6 +360,7 @@ export class TeamOwner {
     // account's newest drop that approval, and the account keeps the keys it holds (D-64).
     const approved: MemberKeys[] = [];
     const dropped: string[] = [];
+    const withoutKey: string[] = [];
     for (const handle of options.approve ?? []) {
       try {
         const keys = await this.#reviewedKeys(handle, published, held);
@@ -366,7 +370,10 @@ export class TeamOwner {
         if (keys.accountId === this.#core.accountId && !this.#holdsOwn(keys)) throw trustFailure("key_mismatch");
         // Nothing to seal a switched team's key to: the account publishes one when it opens the team (§15.3).
         if (switched && !kemOf?.(keys)) {
+          // Keys the current version is already sealed to: hidden, as below.
+          if (holders.some((h) => h.accountId === keys.accountId && h.memberKeysVersion === keys.memberKeysVersion)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
           if (!dropStale) throw malformed();
+          withoutKey.push(handle.accountId);
           dropped.push(handle.accountId);
           continue;
         }
@@ -388,20 +395,20 @@ export class TeamOwner {
       const keys = published.get(accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
       if (!keys || !suite.equal(keysHash(keys), holder.keysHash)) throw this.#core.markUnverified(trustFailure("key_mismatch"));
       const kem = kemOf?.(keys);
-      // The current version was sealed to one, so the server is hiding it (§15.3).
+      // An honest owner sealed the current version to one: hidden, or a stolen owner key signed it (§15.3).
       if (switched && !kem) throw this.#core.markUnverified(trustFailure("key_mismatch"));
       recipients.push(recipientFromKeys(keys, kem));
     }
     for (const keys of approved) recipients.push(recipientFromKeys(keys, kemOf?.(keys)));
-    return { recipients, dropped };
+    return { recipients, dropped, withoutKey };
   }
 
-  /** With `reconcile`, stale approvals are dropped and nothing is written when nothing is left (null). */
+  /** With `reconcile`, stale approvals are dropped and nothing is written when nothing is left (no `version`). */
   async #rotate(
     options: RotationOptions,
     newOwners: readonly string[] | undefined,
     reconcile?: { removals: number; switchSuite: boolean },
-  ): Promise<{ version: number; recipients: string[]; dropped: string[] } | null> {
+  ): Promise<{ version?: number; recipients: string[]; dropped: string[]; withoutKey: string[] }> {
     const core = this.#core;
     // Built on the newest version this device verified, never below it (review 059 B): one another
     // context saw is a conflict, as if the server had refused the write (STALE_VERSION, §6.6 step 5).
@@ -416,13 +423,13 @@ export class TeamOwner {
     // A caller's mistake, refused before anything is built: every owner must receive the new version (§6.7, §9).
     const receiving = (id: string) => kept.some((h) => h.accountId === id) || (options.approve ?? []).some((a) => a.accountId === id);
     if (owners.some((id) => !receiving(id))) throw malformed();
-    const { recipients, dropped } = await this.#recipients(current, kept, options, reconcile !== undefined);
+    const { recipients, dropped, withoutKey } = await this.#recipients(current, kept, options, reconcile !== undefined);
     const ownerRefs = recipients.filter((r) => owners.includes(r.accountId));
     const versionSuite = this.#versionSuite(current, recipients, ownerRefs, core.ports.clock.now());
     const switching = reconcile?.switchSuite === true && versionSuite !== current.suite;
     // Nothing left to do once every approval was dropped, nothing is removed and the team can't switch:
     // no version is written (D-64).
-    if (reconcile && reconcile.removals === 0 && dropped.length === (options.approve ?? []).length && !switching) return null;
+    if (reconcile && reconcile.removals === 0 && dropped.length === (options.approve ?? []).length && !switching) return { recipients: [], dropped, withoutKey };
 
     const { suite } = core.ports;
     const nextKey = suite.randomBytes(suite.sizes.key);
@@ -447,7 +454,7 @@ export class TeamOwner {
     // one, would have the call report a change that never happened (review 059 A).
     const stored = core.current().version === written ? core.currentHash() : (await core.chainFrom(written)).hashes.get(written);
     if (!stored || !suite.equal(stored, hash)) throw core.markUnverified(trustFailure("chain_conflict"));
-    return { version: written, recipients: recipients.map((r) => r.accountId), dropped };
+    return { version: written, recipients: recipients.map((r) => r.accountId), dropped, withoutKey };
   }
 }
 

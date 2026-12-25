@@ -4,17 +4,22 @@
  * SP-14: only the team opens inbox submissions, in this suite too.
  * Threats: TH-21, TH-32. Protocol §15.2–§15.4, §15.6.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { sign } from "../../src/blocks/sign.js";
+import { bytes, string, u32 } from "../../src/encoding/canonical.js";
+import { LIMITS } from "../../src/encoding/json.js";
+import { StoreConflictError } from "../../src/errors.js";
+import { createTeamKeyReceiver } from "../../src/team/receiver.js";
 import { createMemberKem, memberKemToJson } from "../../src/records/member-kem.js";
 import { createTeamKeyVersion, parseTeamKeyVersion, teamKeyVersionToJson, versionFits } from "../../src/records/team-key-version.js";
 import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import type { TeamSession } from "../../src/team/session.js";
 import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
-import { openItemKey, parseItem } from "../../src/records/item.js";
+import { openItemKey, openManifest, parseItem } from "../../src/records/item.js";
 import { openPreviousKey, openRosterEntry } from "../../src/records/team-key-version.js";
 import type { MemberBundle } from "../../src/team/context.js";
-import { bundleOf, strangerKeys, versionRecord } from "../support/forge.js";
+import { bundleOf, forgeVersion, strangerKeys, versionRecord } from "../support/forge.js";
 import { ContentStore, addParts, read } from "../support/content-store.js";
 import { outsider } from "../support/link-client.js";
 import { FAST, POST_QUANTUM, world } from "../support/fixtures.js";
@@ -172,6 +177,10 @@ describe("SP-28: a hostile server or session around the published keys", () => {
     members.alice!.store.drop({ type: "member-kem", accountId: "bob" });
     await expect(aliceTeam.owner().remove(["carol"])).rejects.toEqual(expect.objectContaining({ code: "TRUST_FAILURE", reason: "key_mismatch" }));
     expect(aliceTeam.state).toBe("unverified");
+    // The same when the owner names the keys already held.
+    const again = await members.alice!.vault.openTeam("team-1");
+    await expect(again.owner().approve([await keysHandle(again, "bob", 1)])).rejects.toEqual(expect.objectContaining({ code: "TRUST_FAILURE", reason: "key_mismatch" }));
+    expect(again.state).toBe("unverified");
     expect(await versionRecordOrNull(w, 3)).toBeNull();
   });
 
@@ -192,6 +201,33 @@ describe("SP-28: a hostile server or session around the published keys", () => {
     });
     const record = await versionRecord(w.server.as("alice"), "team-1", 3);
     expect(record.roster.find((e) => e.accountId === "bob")!.memberKeysVersion).toBe(1);
+  });
+
+  it("a stolen owner key switches the team while a member has no key: the member publishes it, and an honest rotation keeps them (TH-17, review 095 A)", async () => {
+    const w = inCc1();
+    const { aliceTeam } = await teamIn(w, "bob", "dave");
+    await aliceTeam.owner().setOwners(["alice", "dave"]); // version 3
+    const dave = await upgraded(w, "dave");
+    await dave.vault.openTeam("team-1");
+    const thief = await upgraded(w, "alice");
+    const named = async (accountId: string, vault: typeof thief.vault) => {
+      const { pairs, published } = await bundleOf(vault);
+      return { accountId, keys: pairs, published };
+    };
+    const bob = await upgraded(w, "bob");
+    const [a, b, d] = [await named("alice", thief.vault), await named("bob", bob.vault), await named("dave", dave.vault)];
+    // bob's entry names his keys, sealed to a key nobody holds.
+    const unknown = { ...b, keys: { ...b.keys, signing: strangerKeys().signing } };
+    const record = await forgeVersion(w.server.as("alice"), { version: 4, owners: [a, d], signer: a, roster: [a, unknown, d], suite: cc1Xwing });
+    await thief.store.commit([{ op: "create", key: { type: "team-key-version", teamId: "team-1", version: 4 }, record }]);
+
+    const daveTeam = await dave.vault.openTeam("team-1");
+    await expect(daveTeam.owner().setOwners(["dave"], { keep: ["dave", "bob"] })).rejects.toEqual(expect.objectContaining({ code: "TRUST_FAILURE", reason: "key_mismatch" }));
+    await expect(bob.vault.openTeam("team-1")).rejects.toEqual(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+    expect(await stored(w, "bob")).not.toBeNull();
+    const again = await dave.vault.openTeam("team-1");
+    await again.owner().setOwners(["dave"], { keep: ["dave", "bob"] });
+    expect((await bob.vault.openTeam("team-1")).state).toBe("ready");
   });
 
   it("a key hidden between the plan and the rotation cancels the switch, writing nothing", async () => {
@@ -219,7 +255,9 @@ describe("SP-28: a hostile server or session around the published keys", () => {
       if (query.type === "member-kem" && ++lists > 1) store.drop({ type: "member-kem", accountId: "bob", memberKeysVersion: 2 });
       return list(query);
     };
-    expect(await aliceTeam.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: 3, removed: ["carol"], approvedRekeys: [] });
+    expect(await aliceTeam.owner().reconcile(["alice", "bob"])).toMatchObject({
+      rotatedTo: 3, removed: ["carol"], approvedRekeys: [], needsHuman: [{ accountId: "bob", reason: "no-post-quantum-key", keys: { memberKeysVersion: 2 }, proof: "recovery" }],
+    });
     const record = await versionRecord(w.server.as("alice"), "team-1", 3);
     expect(record.roster.find((e) => e.accountId === "bob")!.memberKeysVersion).toBe(1);
   });
@@ -249,6 +287,40 @@ describe("§15.3: a team too large for the record stays in cc1", () => {
     expect(JSON.stringify(json).length).toBeLessThanOrEqual(393_216);
     expect(parseTeamKeyVersion(json, { teamId: uuid(9) }).roster).toHaveLength(most);
     expect(() => sealed(most + 1)).toThrow(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+  });
+
+  /** A cc1 team of two owners and a member with their keys, under a record size limit. */
+  async function underLimit(limit: number, run: (team: TeamSession, w: World) => Promise<void>) {
+    const w = inCc1();
+    const { aliceTeam } = await teamIn(w, "bob", "carol");
+    await aliceTeam.owner().setOwners(["alice", "bob"], { keep: ["bob"] }); // version 3, carol out
+    for (const id of ["bob", "carol"]) await (await upgraded(w, id)).vault.openTeam("team-1");
+    const team = await (await upgraded(w, "alice")).vault.openTeam("team-1");
+    const limits = LIMITS as { versionRecordBytes: number };
+    const real = limits.versionRecordBytes;
+    limits.versionRecordBytes = limit;
+    try {
+      await run(team, w);
+    } finally {
+      limits.versionRecordBytes = real;
+    }
+  }
+
+  it("an owner switches a team that fits to the byte, and leaves one that doesn't", async () => {
+    let size = 0;
+    await underLimit(LIMITS.versionRecordBytes, async (team, w) => {
+      await team.owner().reconcile(["alice", "bob"]);
+      size = JSON.stringify(await versionRecordOrNull(w, 4)).length;
+      expect(await suiteOf(w, 4)).toBe(PQ);
+    });
+    await underLimit(size, async (team) => expect(await team.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: 4 }));
+    await underLimit(size - 1, async (team, w) => {
+      expect(await team.owner().reconcile(["alice", "bob"], { dryRun: true })).not.toHaveProperty("rotatedTo");
+      expect(await team.owner().reconcile(["alice", "bob"])).not.toHaveProperty("rotatedTo");
+      // Any other rotation goes ahead, in cc1.
+      await team.owner().rotate({ keep: ["bob"] });
+      expect(await suiteOf(w, 4)).toBe("cc1");
+    });
   });
 });
 
@@ -320,6 +392,131 @@ describe("SP-14, SP-28: inboxes of a switched team (§15.4)", () => {
   });
 });
 
+describe("§15.2: who publishes, and when", () => {
+  /** `member-kem` writes tried by this client. */
+  const publishes = ({ store }: { store: { commits: readonly (readonly { op: string }[])[] } }) => JSON.stringify(store.commits).split('"type":"member-kem","teamId"').length - 1;
+
+  it("a client with the setting off, in a switched team: joining, and for keys older than the switch", async () => {
+    const w = inCc1();
+    await teamIn(w);
+    const carol = await w.account("carol");
+    await carol.vault.joinTeam("team-1");
+    expect(await stored(w, "carol")).toBeNull();
+    const team = await (await upgraded(w, "alice")).vault.openTeam("team-1");
+    expect(await team.owner().reconcile(["alice"])).toMatchObject({ rotatedTo: 2 });
+    const handle = await keysHandle(team, "carol", 1);
+    await expect(team.owner().approve([handle])).rejects.toEqual(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+    await carol.vault.openTeam("team-1");
+    await team.owner().approve([handle]);
+    expect((await carol.vault.openTeam("team-1")).state).toBe("ready");
+    const dave = await w.account("dave");
+    await dave.vault.joinTeam("team-1");
+    expect(await stored(w, "dave")).not.toBeNull();
+  });
+
+  it("the vault's export too, the only publisher of a split layout", async () => {
+    const w = inCc1();
+    await teamIn(w);
+    const { vault } = await upgraded(w, "alice");
+    await vault.exportTeamKeys("team-1", (await createTeamKeyReceiver("alice", "team-1")).request);
+    expect(await stored(w, "alice")).not.toBeNull();
+  });
+
+  it("for the keys held and the newest, never for those between, and once", async () => {
+    const w = inCc1();
+    const { members } = await teamIn(w, "bob");
+    await members.bob!.vault.rekey("team-1");
+    await members.bob!.vault.rekey("team-1");
+    const bob = await upgraded(w, "bob");
+    await bob.vault.openTeam("team-1");
+    expect([await stored(w, "bob", 1), await stored(w, "bob", 2), await stored(w, "bob", 3)].map((r) => r !== null)).toEqual([true, false, true]);
+    const once = publishes(bob);
+    let tries = 0;
+    bob.store.onCommit((ops) => void (tries += ops.filter((op) => "key" in op && op.key.type === "member-kem").length));
+    await bob.vault.openTeam("team-1");
+    expect([once > 0, tries]).toEqual([true, 0]);
+  });
+
+  it("a write another device won is no failure", async () => {
+    const w = inCc1();
+    await teamIn(w);
+    const alice = await upgraded(w, "alice");
+    alice.store.onCommit(() => { throw new StoreConflictError(); });
+    expect((await alice.vault.openTeam("team-1")).state).toBe("ready");
+  });
+
+  it("a team switches on the keys held, whatever a pending re-key lacks; the overview names either", async () => {
+    const w = inCc1();
+    const { members } = await teamIn(w, "bob");
+    const bob = await upgraded(w, "bob");
+    await bob.vault.openTeam("team-1");
+    await members.bob!.vault.rekey("team-1"); // setting off, unproven: version 2 has no key
+    const alice = await upgraded(w, "alice");
+    const team = await alice.vault.openTeam("team-1");
+    const lacking = async () => (await team.owner().overview(["alice", "bob"])).withoutPostQuantumKey;
+    expect(await lacking()).toEqual(["bob"]);
+    await bob.vault.openTeam("team-1");
+    expect(await lacking()).toEqual([]);
+    alice.store.drop({ type: "member-kem", accountId: "bob", memberKeysVersion: 1 });
+    expect(await lacking()).toEqual(["bob"]); // the newest has one, the held doesn't
+    expect(await team.owner().reconcile(["alice", "bob"])).not.toHaveProperty("rotatedTo");
+    alice.store.reset().drop({ type: "member-kem", accountId: "bob", memberKeysVersion: 2 });
+    expect(await team.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: 3, needsHuman: [{ accountId: "bob", reason: "rekey-unproven" }] });
+  });
+
+  it("a record of a suite this version doesn't know is no foreign key", async () => {
+    const w = withSetting();
+    const { members } = await teamIn(w);
+    const { store, vault } = members.alice!;
+    store.replace({ type: "member-kem" }, { ...((await stored(w, "alice")) as object), suite: "cc1-xwing-draft9" });
+    expect(await vault.warnings()).toEqual([]);
+    store.reset().replace({ type: "member-kem" }, { ...((await stored(w, "alice")) as object), signature: "" });
+    expect(await vault.warnings()).toEqual([expect.objectContaining({ code: "foreign-member-keys" })]);
+  });
+
+  it("Limit (TH-13): with copied keys and the session, a thief's key locks the account out of the switched team until it re-keys (review 095 C)", async () => {
+    const w = inCc1();
+    const { members } = await teamIn(w, "bob");
+    const { pairs } = await bundleOf(members.bob!.vault);
+    const record = createMemberKem(cc1Xwing, { teamId: "team-1", accountId: "bob", memberKeysVersion: 1 }, pairs.signing.secretKey);
+    const theirs = cc1Xwing.generateEncryptionKeyPair().publicKey;
+    const signature = sign(cc1Xwing, pairs.signing.secretKey, "member-kem", [string("team-1"), string("bob"), u32(1), bytes(theirs)]);
+    await members.bob!.store.commit([{ op: "create", key: kemKey("bob"), record: memberKemToJson({ ...record, kemPublicKey: theirs, signature }) }]);
+    const team = await (await upgraded(w, "alice")).vault.openTeam("team-1");
+    expect(await team.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: 3 });
+    const bob = await upgraded(w, "bob");
+    await expect(bob.vault.openTeam("team-1")).rejects.toEqual(expect.objectContaining({ code: "DECRYPTION_FAILED" }));
+    expect(await bob.vault.warnings()).toEqual([expect.objectContaining({ code: "foreign-member-keys" })]);
+    await bob.vault.rekey("team-1", { phrase: members.bob!.recoveryPhrase });
+    expect(await team.owner().reconcile(["alice", "bob"])).toMatchObject({ rotatedTo: 4, needsHuman: [] });
+    expect((await bob.vault.openTeam("team-1")).state).toBe("ready");
+  });
+
+  it("the derived secrets and the encapsulated ones are wiped after use", async () => {
+    const w = withSetting();
+    const secrets: Uint8Array[] = [];
+    const keep = <T>(value: T, secret: Uint8Array): T => (secrets.push(secret), value);
+    const { keyedHash, kem } = cc1Xwing;
+    const { encapsulate, decapsulate } = kem!;
+    vi.spyOn(cc1Xwing, "keyedHash").mockImplementation((key, message) => {
+      const out = keyedHash(key, message);
+      return Buffer.from(message).includes("member-kem-seed") ? keep(out, out) : out;
+    });
+    vi.spyOn(kem!, "encapsulate").mockImplementation((key) => ((r) => keep(r, r.sharedSecret))(encapsulate(key)));
+    vi.spyOn(kem!, "decapsulate").mockImplementation((key, ct) => ((r) => keep(r, r))(decapsulate(key, ct)));
+    try {
+      const { members, aliceTeam } = await teamIn(w, "bob");
+      await (await members.bob!.vault.openTeam("team-1")).createInbox("inbox-1");
+      await aliceTeam.owner().rotate({ keep: ["alice", "bob"] });
+      await members.bob!.vault.warnings();
+      expect(secrets.length).toBeGreaterThan(8);
+      for (const secret of secrets) expect(cc1.isZero(secret)).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
+
 describe("SP-28: everything recorded, and every X25519 key broken later", () => {
   /** What someone with the server's records and these X25519 secrets opens: versions, items, inboxes. */
   async function harvest(w: World, broken: readonly Uint8Array[], items: string[], inboxes: string[]) {
@@ -385,6 +582,28 @@ describe("SP-28: everything recorded, and every X25519 key broken later", () => 
     await writeItem(team, "newer");
     const broken = [x25519(await bundleOf(alice.vault)), x25519(await bundleOf(bob.vault))];
     expect(await harvest(w, broken, ["old", "new", "newer"], ["old-inbox", "new-inbox"])).toEqual({ versions: [1, 2], opened: ["old", "old-inbox"] });
+  });
+
+  it("Limit: an item whose write was refused by the switch opens from the refused cc1 record (review 095 B)", async () => {
+    const w = inCc1();
+    await teamIn(w);
+    const alice = await upgraded(w, "alice");
+    const [team, racing] = [await alice.vault.openTeam("team-1"), await alice.vault.openTeam("team-1")];
+    const sent: unknown[] = [];
+    const commit = alice.store.commit.bind(alice.store);
+    alice.store.commit = async (ops) => {
+      const item = ops.find((o) => o.op === "create" && o.key.type === "item");
+      if (item && "record" in item && sent.push(item.record) === 1) await racing.owner().reconcile(["alice"]);
+      return commit(ops);
+    };
+    await writeItem(team, "item-1");
+    const context = { teamId: "team-1", itemId: "item-1" };
+    const [refused, kept] = sent.map((json) => parseItem(json, context));
+    expect([refused!.teamKeyVersion, kept!.teamKeyVersion, await suiteOf(w, 2)]).toEqual([1, 2, PQ]);
+    const first = await versionRecord(w.server.as("alice"), "team-1", 1);
+    const secretKey = x25519(await bundleOf(alice.vault));
+    const teamKey = openRosterEntry(first, first.roster[0]!, { publicKey: cc1.encryptionPublicKey(secretKey), secretKey });
+    expect(openManifest(kept!, openItemKey(refused!, teamKey))).toHaveLength(1);
   });
 
   it("the attack is real: a team that never switched loses everything", async () => {

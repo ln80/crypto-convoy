@@ -59,6 +59,8 @@ Review 087 covered `warnings()` racing one write on another device (a re-key, `s
 
 Review 059 G: `v` and `suite` are bound by no signature, AD or record hash; payloads carry the protocol label and the chain's record hash excludes `suite`. Harmless with `cc1` alone; an auditor should check the binding a second suite will need.
 
+Review 095 (`adversarial`) covered it for the post-quantum draft: `cc1-xwing` has its own label prefix, which binds every payload, and no confusion between the suites was found. Left, for a cryptographer: the X-Wing secret derived from the Ed25519 seed (§15.2), X-Wing being an unfinished standard, and ML-KEM's checks and side channels inside libsodium. Left out of `post-quantum.spthy`: refused writes (095 B) and availability (095 A, C).
+
 ### 7. The browser adapter in real browsers
 
 `src/browser/`: IndexedDB key store, `take-link-key.ts` (link keys from the URL fragment). Tested in Node with a fake IndexedDB only. Questions: non-extractable storage, what survives a cleared site, the fragment's exposure (history, referrer, extensions). Review 057 D: a non-extractable key's bytes likely sit in the profile's files, and `replaceState` likely leaves the fragment in the browser's history database; both need a real-browser check.
