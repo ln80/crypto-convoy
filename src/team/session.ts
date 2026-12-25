@@ -4,7 +4,7 @@ import { encodeAnchor, encodeLinkKey, encodeShareSecret, type Anchor } from "../
 import { ConvoyError, isConvoyError } from "../errors.js";
 import { callPort, type WireRecord } from "../ports.js";
 import { openPreviousKey, type TeamKeyVersion } from "../records/team-key-version.js";
-import { fetchInbox, openSubmissionRecord, storeInbox } from "../content/inbox.js";
+import { fetchInbox, inboxLink, openSubmissionRecord, storeInbox } from "../content/inbox.js";
 import { openInboxKey } from "../records/inbox.js";
 import { newItemDraft, openedItem, type ItemDraft } from "../content/items.js";
 import type { OpenedItem, OpenedSubmission } from "../content/opened.js";
@@ -280,11 +280,13 @@ export class TeamSession {
   /** Creates an inbox at the current version, retrying once if it moved; the link key goes in the inbox link's fragment (§7.4). */
   async createInbox(inboxId: string): Promise<{ linkKey: string }> {
     checkId(inboxId);
-    return this.#atCurrentVersion(async (version) =>
-      this.#withTeamKey(version, (teamKey) =>
-        storeInbox(this.#ports, this.#ports.store, { teamId: this.teamId, inboxId, teamKeyVersion: version, createdBy: this.accountId }, teamKey),
-      ),
-    );
+    return this.#atCurrentVersion(async (version) => {
+      // Of the version written under, taken with it: the retry follows the new version's (§15.4).
+      const { suite } = this.#current!;
+      return this.#withTeamKey(version, (teamKey) =>
+        storeInbox(this.#ports, this.#ports.store, suite, { teamId: this.teamId, inboxId, teamKeyVersion: version, createdBy: this.accountId }, teamKey),
+      );
+    });
   }
 
   /**
@@ -299,7 +301,7 @@ export class TeamSession {
     const inbox = await fetchInbox(this.#ports.store, this.teamId, inboxId);
     const opened = await this.#withTeamKey(inbox.teamKeyVersion, (teamKey) => openInboxKey(inbox, teamKey), true);
     this.#ports.suite.wipe(opened.secretKey);
-    return encodeLinkKey(inbox.publicKey);
+    return inboxLink(inbox);
   }
 
   /**

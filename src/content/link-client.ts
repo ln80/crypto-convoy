@@ -31,8 +31,13 @@ export interface LinkClient {
    * `UNSUPPORTED_VERSION`, `TRUST_FAILURE` (`context_mismatch`), `DECRYPTION_FAILED`.
    */
   openSharedItem(linkKey: string, teamId: string, itemId: string, itemRecord: unknown): OpenedItem;
-  /** Starts a submission sealed to the inbox key from the link (§7.5, SP-14). */
-  beginSubmission(linkKey: string, teamId: string, inboxId: string): SubmissionDraft;
+  /**
+   * Starts a submission sealed to the inbox key from the link (§7.5, SP-14). A link of a
+   * post-quantum inbox (it starts with `3`) carries the key's hash: pass `publicKey`, the `inbox`
+   * record's, which the integration serves to the page (§15.4). Ignored for any other link. Throws
+   * `MALFORMED_RECORD`, `UNSUPPORTED_VERSION`, `TRUST_FAILURE` (`key_mismatch`: not the link's key).
+   */
+  beginSubmission(linkKey: string, teamId: string, inboxId: string, publicKey?: string): SubmissionDraft;
 }
 
 /** A client with no account. Loads libsodium. */
@@ -60,6 +65,6 @@ export async function createLinkClient(options: LinkClientOptions = {}): Promise
       const record = parseItem(itemRecord, { teamId, itemId });
       return openedItem(ports, record, decodeLinkKey(linkKey));
     },
-    beginSubmission: (linkKey, teamId, inboxId) => newSubmissionDraft(ports, linkKey, teamId, inboxId),
+    beginSubmission: (linkKey, teamId, inboxId, publicKey) => newSubmissionDraft(ports, linkKey, teamId, inboxId, publicKey),
   };
 }

@@ -6,6 +6,8 @@ import { enc, Reader, bytes, u32 } from "./canonical.js";
 const PREFIX = "1";
 /** Share secrets only (D-71). */
 const SHARE_PREFIX = "2";
+/** Hash of a post-quantum inbox public key (§15.4). */
+const INBOX_HASH_PREFIX = "3";
 const KEY_LENGTH = 32;
 const HASH_LENGTH = 32;
 
@@ -29,6 +31,20 @@ export function encodeLinkKey(key: Uint8Array): string {
 /** Prefix and length only; an inbox key's low-order check is the caller's (§2). */
 export function decodeLinkKey(value: string): Uint8Array {
   return fromBase64url(body(value), KEY_LENGTH);
+}
+
+/** What an inbox link carries: its public key, or the hash of one too long for a link (§15.4). */
+export type InboxLink = { readonly publicKey: Uint8Array } | { readonly publicKeyHash: Uint8Array };
+
+export function encodeInboxHash(publicKeyHash: Uint8Array): string {
+  if (publicKeyHash.length !== HASH_LENGTH) throw malformed();
+  return INBOX_HASH_PREFIX + toBase64url(publicKeyHash);
+}
+
+/** For the inbox page only: every other reader refuses the hash form (§15.4). */
+export function decodeInboxLink(value: string): InboxLink {
+  if (typeof value === "string" && value[0] === INBOX_HASH_PREFIX) return { publicKeyHash: fromBase64url(body(value, INBOX_HASH_PREFIX), HASH_LENGTH) };
+  return { publicKey: decodeLinkKey(value) };
 }
 
 /** The secret of one link share (§4.12). */

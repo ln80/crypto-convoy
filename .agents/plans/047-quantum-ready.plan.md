@@ -198,3 +198,8 @@ At the freeze, §15 stays its own section and loses its draft label: folding it 
 - Whether a version fits 384 KiB is computed before anything is sealed (`versionFits`), so `reconcile` doesn't rotate for nothing in a team that is too large.
 - A re-key whose post-quantum key disappears between the plan and the rotation drops that approval, like keys replaced meanwhile (D-64).
 - `test/security/post-quantum.test.ts`; the reconcile property covers the switch. Proven by breaking nine rules; one, the approval dropped in the race, had no test and got one.
+
+**Step 5, inboxes and submissions (2026-12-25).**
+
+- `createInbox` takes the suite of the version it writes under, read with it, so the retry of §7.4 follows a switch that happens meanwhile. `"3"` links, `beginSubmission(…, publicKey?)` and `takeLinkKey({ kind: "inbox" })` as in §15.4; the vectors' refused links are replayed.
+- Proven by breaking the hash check, the suite an inbox takes, the refusal of a missing key, and the refusal of `"3"` on other pages.

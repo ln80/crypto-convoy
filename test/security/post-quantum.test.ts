@@ -1,7 +1,8 @@
 /**
  * SP-28: A quantum computer can't open what a switched team stored (deferred until the suite is
  * frozen). SP-22: reconcile's switch changes nobody's access.
- * Threats: TH-32. Protocol §15.2, §15.3, §15.6.
+ * SP-14: only the team opens inbox submissions, in this suite too.
+ * Threats: TH-21, TH-32. Protocol §15.2–§15.4, §15.6.
  */
 import { describe, expect, it } from "vitest";
 import { createMemberKem, memberKemToJson } from "../../src/records/member-kem.js";
@@ -10,6 +11,8 @@ import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import type { TeamSession } from "../../src/team/session.js";
 import { bundleOf, strangerKeys, versionRecord } from "../support/forge.js";
+import { ContentStore, addParts, read } from "../support/content-store.js";
+import { outsider } from "../support/link-client.js";
 import { FAST, POST_QUANTUM, world } from "../support/fixtures.js";
 import { keysHandle, teamIn } from "../support/teams.js";
 
@@ -240,5 +243,73 @@ describe("§15.3: a team too large for the record stays in cc1", () => {
     expect(JSON.stringify(json).length).toBeLessThanOrEqual(393_216);
     expect(parseTeamKeyVersion(json, { teamId: uuid(9) }).roster).toHaveLength(most);
     expect(() => sealed(most + 1)).toThrow(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+  });
+});
+
+describe("SP-14, SP-28: inboxes of a switched team (§15.4)", () => {
+  type InboxJson = { suite: string; publicKey: string };
+  const inboxRecord = async (w: World, inboxId: string) => (await w.server.as("alice").get({ type: "inbox", teamId: "team-1", inboxId })) as InboxJson;
+
+  it("a sender submits with the link's hash and the served key, and a member opens it", async () => {
+    const w = withSetting();
+    const { members, aliceTeam } = await teamIn(w, "bob");
+    const { linkKey } = await aliceTeam.createInbox("inbox-1");
+    const { suite, publicKey } = await inboxRecord(w, "inbox-1");
+    expect([suite, linkKey.length, linkKey[0]]).toEqual([PQ, 44, "3"]);
+    expect(await aliceTeam.inboxLinkKey("inbox-1")).toBe(linkKey);
+    const content = new ContentStore();
+    const draft = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1", publicKey);
+    addParts(draft, content, "sub-1", ["hello"]);
+    const record = await draft.seal("sub-1");
+    expect(record).toMatchObject({ suite: PQ });
+    const opened = await (await members.bob!.vault.openTeam("team-1")).openSubmission("inbox-1", "sub-1", record);
+    expect(read(await opened.part(0, content.get("sub-1", 0)))).toBe("hello");
+  });
+
+  it("the link decides the key: another inbox's, or none, is refused before anything is encrypted", async () => {
+    const w = withSetting();
+    const { aliceTeam } = await teamIn(w);
+    const { linkKey } = await aliceTeam.createInbox("inbox-1");
+    const { linkKey: other } = await aliceTeam.replaceInbox("inbox-1", "inbox-2");
+    expect(other).not.toBe(linkKey);
+    const client = await outsider();
+    const { publicKey } = await inboxRecord(w, "inbox-2");
+    expect(() => client.beginSubmission(linkKey, "team-1", "inbox-1", publicKey)).toThrow(expect.objectContaining({ code: "TRUST_FAILURE", reason: "key_mismatch" }));
+    expect(() => client.beginSubmission(linkKey, "team-1", "inbox-1")).toThrow(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+  });
+
+  it("a cc1 inbox keeps its link and works in a switched team, ignoring a served key", async () => {
+    const w = world();
+    await teamIn(w);
+    const alice = await upgraded(w, "alice");
+    const team = await alice.vault.openTeam("team-1");
+    const { linkKey } = await team.createInbox("inbox-1");
+    expect(linkKey[0]).toBe("1");
+    expect(await team.owner().reconcile(["alice"])).toMatchObject({ rotatedTo: 2 });
+    expect(await team.inboxLinkKey("inbox-1")).toBe(linkKey);
+    const draft = (await outsider()).beginSubmission(linkKey, "team-1", "inbox-1", "ignored");
+    draft.addPart(new Uint8Array([1]));
+    expect((await team.openSubmission("inbox-1", "sub-1", await draft.seal("sub-1"))).parts).toHaveLength(1);
+    expect((await team.createInbox("inbox-2")).linkKey[0]).toBe("3");
+  });
+
+  it("a switch during the creation: the retry writes in the new version's suite", async () => {
+    const w = world();
+    await teamIn(w);
+    const alice = await upgraded(w, "alice");
+    const team = await alice.vault.openTeam("team-1");
+    const racing = await alice.vault.openTeam("team-1");
+    const commit = alice.store.commit.bind(alice.store);
+    let raced = false;
+    alice.store.commit = async (ops) => {
+      if (!raced && ops.some((o) => "key" in o && o.key.type === "inbox")) {
+        raced = true;
+        await racing.owner().reconcile(["alice"]);
+      }
+      return commit(ops);
+    };
+    const { linkKey } = await team.createInbox("inbox-1");
+    expect([raced, linkKey[0]]).toEqual([true, "3"]);
+    expect(await inboxRecord(w, "inbox-1")).toMatchObject({ suite: PQ, teamKeyVersion: 2 });
   });
 });

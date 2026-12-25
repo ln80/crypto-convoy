@@ -10,7 +10,7 @@ import { bytes, enc, list, optional, string, u32, u64, type Field } from "../../
 import { open as openSeal, seal } from "../../src/blocks/seal.js";
 import type { Label } from "../../src/encoding/labels.js";
 import { ConvoyError } from "../../src/errors.js";
-import { openSubmissionRecord } from "../../src/content/inbox.js";
+import { inboxLink, newSubmissionDraft, openSubmissionRecord } from "../../src/content/inbox.js";
 import { resolveSettings, systemClock } from "../../src/ports.js";
 import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
 import { createMemberKem, deriveKemKeyPair, listedMemberKem, memberKemToJson, parseMemberKem } from "../../src/records/member-kem.js";
@@ -56,6 +56,7 @@ interface Draft {
   inbox: { secretKey: string; publicKey: string; linkKey: string; record: Json & { teamKeyVersion: number; publicKey: string; createdBy: string; createdAt: number; wrappedSecretKey: Wrapped } };
   contentKey: string;
   submittedAt: number;
+  linkRefused: ({ name: string; publicKey?: string; linkKey?: string } & Outcome)[];
   submissionRefused: ({ name: string; record: Json } & Outcome)[];
   submission: { sealedEnvelope: string; submissionId: string };
   parts: { ciphertext: string; plaintext: string }[];
@@ -299,6 +300,14 @@ describe("cc1-xwing.draft1: replayed by the library", () => {
     const opened = openSubmissionRecord(ports, inbox(), teamKey(), v.submission.submissionId, v.submission);
     expect(opened.createdAt).toBe(v.submittedAt);
     for (const [i, part] of v.parts.entries()) expect(tohex(await opened.part(i, unhex(part.ciphertext)))).toBe(part.plaintext);
+  });
+  it("gives the inbox link, and submits to it", async () => {
+    expect(inboxLink(inbox())).toBe(v.inbox.linkKey);
+    expect(() => newSubmissionDraft(ports, v.inbox.linkKey, v.teamId, "inbox-1", v.inbox.record.publicKey).discard()).not.toThrow();
+  });
+  it.each(v.linkRefused)("link refused: $name", ({ linkKey = v.inbox.linkKey, publicKey, ...c }) => {
+    const served = "publicKey" in v.linkRefused.find((r) => r.name === c.name)! ? publicKey : v.inbox.record.publicKey;
+    expect(outcomeOf(() => newSubmissionDraft(ports, linkKey, v.teamId, "inbox-1", served))).toEqual(expected(c));
   });
   it.each(v.submissionRefused)("submission refused: $name", (c) =>
     expect(outcomeOf(() => openSubmissionRecord(ports, inbox(), teamKey(), c.record["submissionId"] as string, c.record))).toEqual(expected(c)));

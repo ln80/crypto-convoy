@@ -1,5 +1,8 @@
 // Inboxes (§7.4) and submissions to them (§7.5, §7.6).
-import { decodeLinkKey, encodeLinkKey } from "../encoding/link.js";
+import { fromBase64url } from "../encoding/base64url.js";
+import { bytes } from "../encoding/canonical.js";
+import { labelled } from "../encoding/labels.js";
+import { decodeInboxLink, encodeInboxHash, encodeLinkKey } from "../encoding/link.js";
 import { ConvoyError, malformed, trustFailure } from "../errors.js";
 import { callPort, type RecordStore } from "../ports.js";
 import { createInbox, inboxToJson, openInboxKey, parseInbox, type Inbox } from "../records/inbox.js";
@@ -14,22 +17,47 @@ import {
   submissionToJson,
 } from "../records/submission.js";
 import type { WireRecord } from "../ports.js";
+import { POST_QUANTUM_SUITE } from "../suites/registry.js";
+import type { Suite } from "../suites/suite.js";
 import type { ContentPorts } from "./context.js";
 import { Draft } from "./draft.js";
 import { OpenedSubmission, withKeyCopy } from "./opened.js";
 import { commitContent } from "./store.js";
 import { checkId } from "../encoding/json.js";
 
-/** Creates and stores an inbox key record; returns the public key for the link's fragment (§7.4). */
+const inboxHash = (suite: Suite, publicKey: Uint8Array) => suite.hash(labelled(suite, "inbox-public-key", bytes(publicKey)));
+
+/** An inbox link's value: the public key, or its hash in the post-quantum suite (§15.4). Only for a key this client made or recomputed. */
+export function inboxLink({ suite, publicKey }: Pick<Inbox, "suite" | "publicKey">): string {
+  return suite.kem ? encodeInboxHash(inboxHash(suite, publicKey)) : encodeLinkKey(publicKey);
+}
+
+/**
+ * The key the link names, and its suite. A hash needs the key itself, which the integration serves
+ * and the link decides (§15.4). Throws `MALFORMED_RECORD`, `UNSUPPORTED_VERSION`, `TRUST_FAILURE`
+ * (`key_mismatch`).
+ */
+function linkedKey(ports: ContentPorts, linkKey: string, served: string | undefined): { suite: Suite; publicKey: Uint8Array } {
+  const link = decodeInboxLink(linkKey);
+  if ("publicKey" in link) return { suite: ports.suite, publicKey: link.publicKey };
+  if (typeof served !== "string") throw malformed();
+  const suite = POST_QUANTUM_SUITE;
+  const publicKey = fromBase64url(served, suite.sizes.encryptionPublicKey);
+  if (!suite.equal(inboxHash(suite, publicKey), link.publicKeyHash)) throw trustFailure("key_mismatch");
+  return { suite, publicKey };
+}
+
+/** Creates and stores an inbox key record, in the suite of its team key version (§15.4); returns the value for the link's fragment (§7.4). */
 export async function storeInbox(
   ports: ContentPorts,
   store: RecordStore,
+  suite: Suite,
   input: { teamId: string; inboxId: string; teamKeyVersion: number; createdBy: string },
   teamKey: Uint8Array,
 ): Promise<{ linkKey: string }> {
-  const record = createInbox(ports.suite, { ...input, createdAt: ports.clock.now() }, teamKey);
+  const record = createInbox(suite, { ...input, createdAt: ports.clock.now() }, teamKey);
   await commitContent(store, [{ op: "create", key: { type: "inbox", teamId: input.teamId, inboxId: input.inboxId }, record: inboxToJson(record) }]);
-  return { linkKey: encodeLinkKey(record.publicKey) };
+  return { linkKey: inboxLink(record) };
 }
 
 export async function fetchInbox(store: RecordStore, teamId: string, inboxId: string): Promise<Inbox> {
@@ -45,13 +73,13 @@ export type SubmissionDraft = Draft<[submissionId: string], WireRecord>;
 
 /**
  * Sender side (§7.5): seals to the public key **from the link**, never one a server
- * offers (SP-14, TH-21). Throws `MALFORMED_RECORD` for a bad or low-order key.
+ * offers (SP-14, TH-21); `servedKey` only completes a link that carries its hash (§15.4). Throws
+ * `MALFORMED_RECORD` for a bad or low-order key, `TRUST_FAILURE` (`key_mismatch`) for another one.
  */
-export function newSubmissionDraft(ports: ContentPorts, linkKey: string, teamId: string, inboxId: string): SubmissionDraft {
-  const { suite } = ports;
+export function newSubmissionDraft(ports: ContentPorts, linkKey: string, teamId: string, inboxId: string, servedKey?: string): SubmissionDraft {
   checkId(teamId);
   checkId(inboxId);
-  const publicKey = decodeLinkKey(linkKey);
+  const { suite, publicKey } = linkedKey(ports, linkKey, servedKey);
   if (suite.isLowOrder(publicKey)) throw malformed();
   return new Draft(
     suite,
