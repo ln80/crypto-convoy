@@ -154,9 +154,9 @@ Assumptions: AS-01, read as including X-Wing: ML-KEM-768 holds. The integration'
 
 Status: deferred until the suite is frozen and released (D-72, plan 047). Not claimed by released versions.
 
-Verification (planned):
-- a security test that opens a switched team's recorded data given every X25519 secret key;
-- the formal model of the chain, with every X25519 key revealed.
+Verification:
+- `test/security/post-quantum.test.ts`: an attacker with every record the server stores and every X25519 secret key opens the `cc1` past, and nothing written since the switch; the same attacker opens all of a team that never switched. The switch, its refusals, and inboxes, against a hostile server and session.
+- `formal/post-quantum.spthy`: lemmas `recorded_team_key_stays_secret`, `recorded_submission_stays_secret`, with every X25519 key public and Ed25519 breakable; and the accepted attacks `attack_TH32_recorded_cc1`, `attack_live_forged_member_kem` (Tamarin, `npm run check:formal`, plan 047).
 
 Related threats: TH-32.
 

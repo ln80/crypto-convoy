@@ -203,3 +203,12 @@ At the freeze, §15 stays its own section and loses its draft label: folding it 
 
 - `createInbox` takes the suite of the version it writes under, read with it, so the retry of §7.4 follows a switch that happens meanwhile. `"3"` links, `beginSubmission(…, publicKey?)` and `takeLinkKey({ kind: "inbox" })` as in §15.4; the vectors' refused links are replayed.
 - Proven by breaking the hash check, the suite an inbox takes, the refusal of a missing key, and the refusal of `"3"` on other pages.
+
+**Step 6, formal model (2026-12-25).** `formal/post-quantum.spthy`, a model of its own: `chain.spthy` has one kind of seal, and here every X25519 key is public from the start. Seven lemmas as expected, five mutations caught. Two versions per team at most; three didn't finish.
+
+**Step 7, security tests on both suites (2026-12-25).**
+
+- `npm run test:post-quantum` runs the whole security project with the setting on, in CI too. 25 of 528 tests failed at first, none for a defect: submissions that need the served key, helpers that opened `cc1` seals only, a thief who didn't publish a `member-kem`, and tests about `cc1` itself. The helpers now follow the team's suite.
+- The recorded-data attacker of SP-28, and its control on a team that never switched.
+- The key-lifetime sweep watched `cc1`'s functions only, so it would have missed a wiped key used in the new suite: it watches both.
+- With the setting off: every released vector replays unchanged, and no record or request names the suite.

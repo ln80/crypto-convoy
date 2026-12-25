@@ -89,6 +89,24 @@
         "MUT_OWN_NO_PROOF": "own_approval_needs_the_vault_and_the_phrase",
         "MUT_OWN_ANY_BUNDLE": "own_approval_only_the_newest_bundle"
       }
+    },
+    "post-quantum.spthy": {
+      "lemmas": {
+        "kem_secret_needs_the_seed": "verified",
+        "sealed_keys_are_published": "verified",
+        "executable": "verified",
+        "recorded_team_key_stays_secret": "verified",
+        "recorded_submission_stays_secret": "verified",
+        "attack_TH32_recorded_cc1": "verified",
+        "attack_live_forged_member_kem": "verified"
+      },
+      "mutations": {
+        "MUT_GO_BACK": "recorded_team_key_stays_secret",
+        "MUT_MIXED": "recorded_team_key_stays_secret",
+        "MUT_NO_KEM_CHECK": "recorded_team_key_stays_secret",
+        "MUT_KEM_FROM_SIGNING_KEY": "kem_secret_needs_the_seed",
+        "MUT_NO_LINK_CHECK": "recorded_submission_stays_secret"
+      }
     }
   }
 }

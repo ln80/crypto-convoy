@@ -210,3 +210,30 @@ What it shows: D-47 holds as designed. An owner's own approval needs the phrase'
 ## Not modelled
 
 Account rotation (§5.7): the credential snapshot, the late listing and the adoption of plan 041 are tested (`test/security/account-rotation.test.ts`), not modelled (review 081 C).
+
+### `post-quantum.spthy`: a team that switches suite, with a quantum computer (§15)
+
+Roles: owners and members, whose accounts publish X-Wing keys (`member-kem`); the server, which records everything and serves any `member-kem` it can build; a sender, who has an inbox link. **Every X25519 secret key is public from the start**, and any Ed25519 key can be broken at any time.
+
+| Lemma | Property | Expected |
+| --- | --- | --- |
+| `kem_secret_needs_the_seed` | helper, §15.2: an X-Wing secret is known only with the bundle's seed, never from the broken signing key | verified |
+| `sealed_keys_are_published` | helper, §15.2: a version is sealed to a key its account published, unless someone could sign for it before | verified |
+| `executable` | a `cc1` team switches and a member opens the new version | trace found |
+| `recorded_team_key_stays_secret` | SP-28: a post-quantum version's key is learned only from the seed of an account rostered then or later, or by who could sign for one **before** the version was sealed | verified |
+| `recorded_submission_stays_secret` | SP-28, SP-14: the same for submissions to an inbox of the suite, whatever key the server served | verified |
+| `attack_TH32_recorded_cc1` | TH-32, accepted in `cc1`: a recorded `cc1` version opens | trace found |
+| `attack_live_forged_member_kem` | SP-28 Limit, accepted: Ed25519 broken live puts the attacker's key in the roster | trace found |
+
+Mutations: `MUT_GO_BACK` (a switched team may write a `cc1` version: its link then gives the earlier key), `MUT_MIXED` (one `cc1` seal in the roster) and `MUT_NO_KEM_CHECK` (the owner doesn't check a `member-kem`'s signature) break `recorded_team_key_stays_secret`; `MUT_KEM_FROM_SIGNING_KEY` (the X-Wing secret derived from the signing key) breaks `kem_secret_needs_the_seed`, the helper later proofs assume; `MUT_NO_LINK_CHECK` (the sender doesn't compare the served key with the link's hash) breaks `recorded_submission_stays_secret`.
+
+Abstractions:
+
+- An X-Wing seal is ideal public-key encryption to a key of its own. The model gives away the X25519 half everywhere, so it says what holds when only ML-KEM-768 does; the combiner itself is X-Wing's own proof.
+- Breaking Ed25519 gives the signing key hashed from the seed, not the seed.
+- Versions are the honest owner's: owner signatures, forged chains and the reader's never-back check are not in this model (`chain.spthy` has the first two; `cc1-xwing.draft1.json` and the security tests have the last).
+- **Two versions of a team at most**, in every order of suites, two roster entries each. Teams, accounts and sessions are unbounded. Three versions didn't finish.
+- `keysHash`, version numbers and the inbox record's bindings are left out: the attacker may move seals between versions, more than the protocol allows.
+- The PIN wrap (§15.5) is not modelled: a leaked bundle is `Reveal_seed`, whatever leaked it.
+
+Results (Tamarin 1.12.0, 2026-12-25): every lemma as expected, each mutation caught; about 10 minutes, half of it the search for `attack_live_forged_member_kem`.
