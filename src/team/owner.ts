@@ -195,7 +195,7 @@ export class TeamOwner {
   /**
    * The highest keys version each account held in any roster down to version 1, pinned by hash (§6.2,
    * §6.8, §6.9): keys listed below it are retired ones, with the newer record hidden (reviews 057 A,
-   * 061 B). The older records are fetched once per session, as the overview's `outdated` check does.
+   * 061 B). The older records are fetched once per session.
    */
   async #heldVersions(): Promise<Map<string, number>> {
     const chain = await this.#core.chainFrom(1);
@@ -260,26 +260,18 @@ export class TeamOwner {
       const record = keys.get(holder.accountId)?.find((k) => k.memberKeysVersion === holder.memberKeysVersion);
       if (!record || !suite.equal(keysHash(record), holder.keysHash)) throw core.markUnverified(trustFailure("key_mismatch"));
     }
+    // Active accounts with keys but no current access: did they hold an older version (outdated) or never?
+    // Only they need the rosters down to version 1, so a quiet check reads no history (§6.9, D-73).
+    const active = new Set(activeAccountIds);
+    const waiting = [...keys.keys()].filter((id) => active.has(id) && !holding.has(id));
+    const held = waiting.length > 0 ? await this.#heldVersions() : new Map<string, number>();
     // An account's newest listed keys are never below keys it held in an older version either: an
     // outdated account would be re-admitted with keys it retired (review 061 B).
-    for (const [accountId, version] of await this.#heldVersions()) {
+    for (const [accountId, version] of held) {
       const newest = keys.get(accountId)?.at(-1);
       if (newest && newest.memberKeysVersion < version) throw core.markUnverified(trustFailure("key_mismatch"));
     }
-
-    // Accounts with keys but no current access: did they hold an older version (outdated) or never (§6.9)?
-    const heldBefore = new Set<string>();
-    const inRoster = (records: readonly { version: number; roster: readonly { accountId: string }[] }[], accountId: string) =>
-      records.some((r) => r.version < current.version && r.roster.some((e) => e.accountId === accountId));
-    let chain = await core.chainFrom(current.version);
-    const candidates = [...keys.keys()].filter((id) => !holding.has(id));
-    for (const id of candidates) if (inRoster(chain.records, id)) heldBefore.add(id);
-    const unresolved = candidates.filter((id) => !heldBefore.has(id));
-    if (unresolved.length > 0 && chain.records[0]!.version > 1) {
-      // Older rosters may lie below the loaded chain: reach version 1, pinned by hash (§6.2).
-      chain = await core.chainFrom(1);
-      for (const id of unresolved) if (inRoster(chain.records, id)) heldBefore.add(id);
-    }
+    const heldBefore = new Set(waiting.filter((id) => held.has(id)));
 
     // Keys the caller holds: its newest bundle, with the same version and keys hash as the published
     // record (§4.3, D-47); an older bundle never counts (review 061 A).
@@ -299,7 +291,7 @@ export class TeamOwner {
       holders,
       keys,
       heldBefore,
-      active: new Set(activeAccountIds),
+      active,
     };
   }
 

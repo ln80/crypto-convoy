@@ -1,6 +1,7 @@
 /**
  * SP-07: a client never goes back to an older team state. The history below a session's roots is read
  * once per session and kept, pinned by hash, never a root (§5.8, §6.2, plan 043, review 079).
+ * SP-12, SP-22: an owner's quiet check reads none of it (D-73).
  * Threats: TH-05, TH-38.
  */
 import { describe, expect, it } from "vitest";
@@ -17,15 +18,20 @@ async function longTeam(versions: number) {
 
 describe("SP-07: the history below the roots is read once per session (plan 043)", () => {
   it("after a rotation, the next overview fetches only the versions above what the session holds", async () => {
-    const { members } = await longTeam(12);
+    const { members, aliceTeam } = await longTeam(12);
     const alice = members.alice!;
+    // carol is out but still listed as active: an account waiting for access makes the overview read the history (D-73).
+    await aliceTeam.owner().rotate({ keep: ["bob"] });
+    (await alice.vault.openTeam("team-1")).close();
     const s = await alice.vault.openTeam("team-1");
-    await s.owner().overview(others);
     const m = meter(alice.store as never);
-    await s.owner().rotate({ keep: others });
+    await s.owner().overview(others);
+    expect(m.chainVersions.flat()).toContain(1);
+    m.reset();
+    await s.owner().rotate({ keep: ["bob"] });
     await s.owner().overview(others);
     const fetched = m.chainVersions.flat();
-    expect(fetched.filter((v) => v < 12)).toEqual([]);
+    expect(fetched.filter((v) => v < 13)).toEqual([]);
   });
 
   it("a session opened while the floor lagged reloads from the floor its open wrote (review 079 D)", async () => {
@@ -36,6 +42,48 @@ describe("SP-07: the history below the roots is read once per session (plan 043)
     const m = meter(alice.store as never);
     await s.owner().rotate({ keep: others });
     expect(m.queries.filter((q) => q.type === "team-key-version").every((q) => (q.fromVersion ?? 1) >= 12)).toBe(true);
+  });
+});
+
+describe("SP-22: an owner's quiet check reads no history (D-73, review 096 A)", () => {
+  /** Alice's next session, her floor at the tip, with its requests counted. */
+  async function ownerSession(alice: Awaited<ReturnType<typeof longTeam>>["members"][string]) {
+    (await alice!.vault.openTeam("team-1")).close();
+    const session = await alice!.vault.openTeam("team-1");
+    return { session, m: meter(alice!.store as never) };
+  }
+
+  it("with nothing to decide, reconcile and overview list the member keys and nothing else", async () => {
+    const { members } = await longTeam(12);
+    const { session, m } = await ownerSession(members.alice!);
+    const report = await session.owner().reconcile(["alice", ...others]);
+    expect(report).toMatchObject({ removed: [], approvedRekeys: [], needsHuman: [] });
+    await session.owner().overview(["alice", ...others]);
+    expect(m.queries.map((q) => q.type)).toEqual(["member-keys", "member-keys"]);
+    expect(m.calls).toBe(2);
+  });
+
+  it("nor for a former member whose keys stay published, as they always do", async () => {
+    const { members, aliceTeam } = await longTeam(12);
+    await aliceTeam.owner().remove(["carol"]);
+    const { session, m } = await ownerSession(members.alice!);
+    expect((await session.owner().reconcile(["alice", "bob"])).needsHuman).toEqual([]);
+    expect(m.chainVersions).toEqual([]);
+  });
+
+  it("a removal reads no history either", async () => {
+    const { members } = await longTeam(12);
+    const { session, m } = await ownerSession(members.alice!);
+    expect((await session.owner().reconcile(["alice", "bob"])).removed).toEqual(["carol"]);
+    expect(m.chainVersions.flat().filter((v) => v < 12)).toEqual([]);
+  });
+
+  it("an active account without the current version is still told outdated, from the history", async () => {
+    const { members, aliceTeam } = await longTeam(12);
+    await aliceTeam.owner().remove(["carol"]);
+    const { session, m } = await ownerSession(members.alice!);
+    expect((await session.owner().reconcile(["alice", ...others])).needsHuman).toMatchObject([{ accountId: "carol", reason: "outdated" }]);
+    expect(m.chainVersions.flat()).toContain(1);
   });
 });
 
