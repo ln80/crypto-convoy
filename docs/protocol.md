@@ -28,6 +28,7 @@ Cryptography implementers, protocol reviewers, external contributors.
 12. [API shape (informative)](#12-api-shape-informative)
 13. [Test vectors](#13-test-vectors)
 14. [Open points](#14-open-points)
+15. [Post-quantum suite `cc1-xwing` (draft)](#15-post-quantum-suite-cc1-xwing-draft)
 
 ---
 
@@ -100,6 +101,9 @@ Every `wrap`, `seal`, `sign`, `stream` and key derivation below encodes `string 
 | `local-account-version` | Browser adapter: associated data of the stored account key version (§3.7) |
 | `local-anchor` | Browser adapter: associated data of a stored team anchor (§3.7) |
 | `local-vault-anchor` | Browser adapter: associated data of the vault's own anchor for a team (§3.7, D-54) |
+| `member-kem` | Draft (§15.2): signature of a member's X-Wing public key |
+| `member-kem-seed` | Draft (§15.2): deriving a member's X-Wing secret key |
+| `inbox-public-key` | Draft (§15.4): hash of an inbox public key, carried in its link |
 
 ### Records on the wire
 
@@ -914,7 +918,7 @@ How the protocol changes without breaking stored data.
 
 - **Readers dispatch on what a record declares** (`v`, `suite`) and support a fixed list. **Writers always use the newest.**
 - A released label, layout or field meaning **never changes**. A new layout is a new `v` for that record type, with its own frozen vectors.
-- A new algorithm set is a new `suite` (for example one adding a post-quantum key exchange, TH-32). Seals use the recipient key's suite.
+- A new algorithm set is a new `suite` (a post-quantum one is drafted in §15, TH-32). Seals use the recipient key's suite.
 - Changes ship in **two releases**: first readers that understand the new format, then writers that produce it. A reader never replaces a record it can't read because of its `v` or `suite`.
 - Stored records stay readable as long as the data they protect exists.
 
@@ -1091,3 +1095,122 @@ Later, not in v1:
 - fingerprints for out-of-band verification (D-11, which would add verified keys to the account's own records);
 - author signatures (D-09);
 - signed rotating inbox keys, so links survive a member removal without the exposure of TH-30 (D-20);
+
+---
+
+## 15. Post-quantum suite `cc1-xwing` (draft)
+
+> **Draft, not released** (D-72). No released version of the library reads or writes it, and everything in this section can still change. Until it is frozen, `SUITE` below is the draft id `cc1-xwing-draft1`; each incompatible change takes the next number, and data written under a draft id is thrown away. Frozen, `SUITE` becomes `cc1-xwing`, for good, and this section is folded into the ones it extends.
+
+Seals that resist a quantum computer, for the two stored things that depend on X25519: the team key in a roster and the content key of a submission (TH-32, SP-28). `cc1` stays the default and stays fully supported. Everything this section doesn't mention is as in §1–§13.
+
+### 15.1 The suite
+
+`cc1` (§2) with one primitive replaced:
+
+| Purpose | Primitive | Sizes |
+| --- | --- | --- |
+| Seal to a public key | X-Wing: X25519 and ML-KEM-768 combined, so both must be broken (`crypto_kem_xwing`, draft-connolly-cfrg-xwing-kem) | public key 1216, secret key 32, ciphertext 1120, shared secret 32 |
+
+`seal(publicKey, name, context…, body)`:
+
+1. `(ct, ss)` = X-Wing encapsulate(`publicKey`). A public key libsodium refuses is `MALFORMED_RECORD`.
+2. `{ nonce, ciphertext }` = `wrap(ss, name, context…, body)` (§3.1). Wipe `ss`.
+3. Output `ct ‖ nonce ‖ ciphertext`: `body` plus 1160 bytes.
+
+`open` checks the length (at least 1160 bytes), decapsulates, then unwraps with the expected context. Any failure is `DECRYPTION_FAILED`.
+
+**Labels.** In this suite, `label(name)` = `"crypto-convoy/"`, then `SUITE`, then `"/"`, then `name`. A record declaring this suite uses these labels for everything it signs, hashes, wraps, seals or streams, its parts included, so a server that changes a record's `suite` makes it fail. `cc1` keeps the labels of §1. A hash of **another** record uses that record's own suite: `keysHash` is computed with the suite of the `member-keys` record, `prevHash` with that of the previous version.
+
+**Records.** Only `member-kem` (§15.2), `team-key-version`, `inbox` and `submission` may declare this suite, and `member-kem` declares no other. Any other combination is `UNSUPPORTED_VERSION`. Member keys, wraps, items, shares, invites and transfers stay `cc1`: they are symmetric, signed, or never stored.
+
+**Which suite a writer uses** is stated for each record in this section. It is never "the newest", and it isn't the recipient's: the record that contains a seal decides.
+
+### 15.2 `member-kem`
+
+A member's X-Wing public key for one version of their member keys. Public. It is **not** a re-key: it needs no approval, and its private half is derived from the bundle the member already holds.
+
+`kemSecretKey` = keyed BLAKE2b-256(key = `signingSeed`, message = `enc(string label("member-kem-seed"), teamId, accountId, u32 memberKeysVersion)`), 32 bytes: the X-Wing secret key. `kemPublicKey` is computed from it. Neither the bundle (§4.3) nor a transfer (§3.8) changes. The derivation refuses an all-zero `signingSeed`: a wiped one would give a secret key anyone can compute.
+
+| Field | Type |
+| --- | --- |
+| `teamId`, `accountId` | string |
+| `memberKeysVersion` | integer ≥ 1 |
+| `kemPublicKey` | 1216 bytes |
+| `signature` | 64 bytes |
+
+Protection: `signature = sign(memberSigningKey, "member-kem", teamId, accountId, u32 memberKeysVersion, bytes kemPublicKey)`.
+
+Reader checks: the signature verifies with the `signingPublicKey` of the `member-keys` record of the same account and version, the one an owner's rotation seals to (§6.6 step 2); libsodium accepts the key. In a team's list, a record that fails, or whose suite the reader doesn't know, counts as **missing**.
+
+**Publishing (vault).** With `postQuantum` on (§15.6), or in a team whose current version is in this suite:
+- keys being created (§5.9) publish their `member-kem` in the same batch as their `member-keys` record;
+- keys already published get theirs when the vault opens or exports the team (§5.8 step 3), after the chain verifies, unless the current version is already in this suite with those keys in its roster. The vault reads the record first and writes only if there is none. A refused write changes nothing else: the team still opens.
+
+With `postQuantum` on, a published record that isn't the one the vault derives is reported by `warnings()` as `foreign-member-keys`; new member keys replace it (§6.8).
+
+**Server rule.** Identity: team, account, `memberKeysVersion`. Write-once, never deleted. Written only by its account, and only for a `member-keys` record that exists or is created in the same batch: otherwise someone with the account's session could write junk ahead of the next keys and make every re-key fail. Readable by the team's members. `RecordStore.list` gains a query for a team's `member-kem` records.
+
+### 15.3 Team key versions
+
+The layout of §4.5 is unchanged. In this suite:
+
+- `sealedTeamKey = seal(kemPublicKey, "roster-seal", u32 n, bytes keysHash, teamKey_n)`, 1192 bytes, to the X-Wing key of the entry's keys. The recipient opens it with the `kemSecretKey` derived from the bundle that has that `keysHash`.
+- `payload` carries `BLAKE2b-256(sealedTeamKey)` as `bytes` in each roster entry, instead of `sealedTeamKey` itself. Readers still require the seal; hashing it lets a later server contract drop old versions' seals without breaking the chain.
+
+**A team switches as a whole.** One `cc1` seal in a roster would expose the team key, so rosters are never mixed.
+
+| Current version | `postQuantum` | A rotation (§6.6) writes |
+| --- | --- | --- |
+| `cc1` | off | `cc1` |
+| `cc1` | on | This suite if every recipient has a valid `member-kem` and the record fits 384 KiB; else `cc1` |
+| This suite | on or off | This suite |
+
+- **Never back.** Reader check, after §4.5 check 3: a `cc1` version after a version in this suite is `TRUST_FAILURE` (`chain_conflict`).
+- **New teams** (§6.3) start in this suite with `postQuantum` on: version 1 and the creator's `member-kem` go in the creation batch.
+- **In a switched team,** keys with no valid `member-kem` can't be approved. `approve`, `rotate` and `setOwners` refuse them with `MALFORMED_RECORD`, before anything is written. `reconcile` drops that approval and reports it (`no-post-quantum-key`): the account keeps the keys it holds, and removals still go ahead. A recipient's **held** keys with no valid record are `TRUST_FAILURE` (`key_mismatch`): they had one when the current version was sealed to them, so the server is hiding it.
+- **`reconcile` switches the team:** with `postQuantum` on, when steps 1 and 2 of §6.9 find nothing and the table above allows it, it runs one rotation keeping every holder and every key. Nobody gains or loses access (SP-22).
+- **Overview:** `suite`, the current version's, and `withoutPostQuantumKey`, the accounts holding the current version or awaiting approval with no valid `member-kem`.
+
+The owner's client lists the team's `member-kem` records only when it builds a rotation or an overview, with `postQuantum` on or in a switched team. Members never read them. With 36-byte ids a record holds about 220 members; **the documented limit is 200**. A larger team stays `cc1`.
+
+### 15.4 Inboxes and submissions
+
+An inbox created under a team key version in this suite is in this suite; one created under a `cc1` version is `cc1`. If the version moved before the write, the retry of §7.4 follows the new version's suite.
+
+- **`inbox`:** `publicKey` is an X-Wing key, 1216 bytes, and the wrapped secret key its 32-byte secret. The check of §4.9 recomputes the public key from the secret.
+- **`submission`:** its suite must be the inbox's, else `TRUST_FAILURE` (`context_mismatch`). The envelope is sealed with §15.1; its parts use this suite's labels.
+- **Link:** a 1216-byte key doesn't fit a link, so the link carries its hash: `encodeInboxHash(publicKey)` = `"3"` followed by BLAKE2b-256(`enc(string label("inbox-public-key"), bytes publicKey)`) in base64url without padding (44 characters). `createInbox`, `replaceInbox` and `inboxLinkKey` return it, computed from the key the client made or recomputed, never from the record's field alone.
+
+| Prefix | Values |
+| --- | --- |
+| `3` | Hash of an inbox public key in this suite |
+
+**Submitting.** `beginSubmission(linkKey, teamId, inboxId, publicKey?)`. The integration serves the inbox's `publicKey` (the `inbox` record's base64url value) to the page.
+- A `"3"` link needs `publicKey`: absent, or not 1216 bytes, is `MALFORMED_RECORD`; one whose hash isn't the link's is `TRUST_FAILURE` (`key_mismatch`), before anything is encrypted. The link still decides the key (SP-14, TH-21).
+- A `"1"` link works as in §7.5 and ignores `publicKey`.
+
+`takeLinkKey({ kind: "inbox" })`, for the inbox page, accepts `"1"` and `"3"`. Without `kind` it accepts only `"1"`. Two prefixes on one page don't let the link choose the operation (§3.5): both seal to the inbox, and whoever can rewrite the link can already put a key of their own in it (TH-21). Every other reader refuses `"3"`.
+
+`cc1` inboxes keep working, and stay exposed, in a switched team too, until the integration replaces them (`replaceInbox`).
+
+### 15.5 What the integration must do
+
+- **Encrypt PIN wraps at rest** with a symmetric key kept with the OPRF keys, outside the database; backups, archived wraps and logs count as copies. A quantum computer finds the OPRF private key from its public key, which is in client code; with the wrap, it then guesses the PIN offline and reaches every team of the account. Without this duty, SP-28 doesn't hold for an account with a PIN. A wrap copied **before** the duty stays exposed until the account runs `secureAccount` with a new PIN.
+- **Store `member-kem`** with the rule of §15.2.
+- **Serve the inbox public key** to the submission page, and replace `cc1` inboxes.
+- **Turn `postQuantum` on last,** once every client of the product runs a version that reads this suite: an older one refuses a switched team with `UNSUPPORTED_VERSION`.
+- **Keep transfers on the device** (§3.8): a recorded transfer is an X25519 seal that holds a bundle.
+
+### 15.6 The setting
+
+`postQuantum` (§12, Settings), **off by default**. It governs publishing `member-kem` in `cc1` teams, switching, and new teams. Off, the library writes exactly the records of §4. It never governs reading, and never takes a switched team back. In a split layout (§3.8) the vault's context and the team session's each have it: the first publishes, the second switches. If only one is on, nothing breaks and the team just doesn't switch.
+
+### 15.7 Before it is frozen
+
+| To settle | How |
+| --- | --- |
+| X-Wing is still an Internet-Draft | Freeze only against its final algorithm, checked with its test vectors |
+| Deriving `kemSecretKey` from `signingSeed` | A cryptographer's review: the derivation is permanent |
+| Cost on phones, and of rosters near 200 members | Measured on real devices |
+| The switch, with members away, owners racing and a hostile server | Security tests, the formal models, an `adversarial` review |

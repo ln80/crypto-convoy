@@ -254,7 +254,7 @@ Attack: stores today's records and breaks X25519 later with a large quantum comp
 
 Impact: sealed team keys and inbox submissions recorded today become readable later.
 
-Disposition: accepted in v1. Every record names its algorithm suite (SP-17), so a later suite can add a post-quantum key exchange without changing the rest of the protocol.
+Disposition: accepted in v1. Every record names its algorithm suite (SP-17), so a later suite can add a post-quantum key exchange without changing the rest of the protocol. One is drafted, not released (D-72, §15); for teams that switch to it, SP-28 states what it protects and its Limits.
 
 ### TH-38: Split view
 

@@ -31,6 +31,9 @@ export const LABELS = [
   "local-account-version",
   "local-anchor",
   "local-vault-anchor",
+  "member-kem",
+  "member-kem-seed",
+  "inbox-public-key",
 ] as const;
 
 export type Label = (typeof LABELS)[number];

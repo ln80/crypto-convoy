@@ -148,6 +148,21 @@ An account has one bundle of member keys per team. Bundles of different teams ar
 | Recovery | Through the `accountKey`. |
 | Destruction | With the signing key. |
 
+### Member X-Wing key (draft)
+
+Not released (D-72, §15).
+
+| Attribute | Value |
+| --- | --- |
+| Purpose | Receives team key versions in the post-quantum suite, in place of the member encryption key. |
+| Algorithm | X-Wing (X25519 and ML-KEM-768). |
+| Generation | Derived from the bundle's signing seed, with its own label: no new secret to store, wrap or transfer. |
+| Storage | The private half is never stored. The public half is published in a `member-kem` record signed by the member signing key (§15.2). |
+| Access | Whoever holds the member keys bundle, which opens the team already. |
+| Rotation | With the member keys: new keys have a new X-Wing key. |
+| Recovery | Re-derived from the bundle. |
+| Destruction | With the bundle. |
+
 ### Invite key pair
 
 | Attribute | Value |

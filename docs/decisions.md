@@ -996,3 +996,27 @@ Rejected:
 - **A passcode in the derivation** (D-22's split keys): it needs an evaluation budget for people with no account. A later `v` of `share` can add it.
 
 Consequence: a product decision. What it closes takes two events, a leaked link and a later leak of the content, which the threat model accepted (TH-23). No suite, stored record, released link or key store rule changes. For new links, integrations have four duties ([integration guide](integration.md#share-links)): store and gate the `share` record; give outsiders an item only through an active link, older links included; destroy the record to revoke; never reuse a `shareId`. Ending a share doesn't take back what someone who opened it kept, and removing a member ends no link (SP-27 Limits).
+
+## D-72: Post-quantum seals are a second suite, off by default
+
+Status: Accepted as a draft; not released. Design review: `.agents/reviews/088-design-quantum-ready-cc2.md`.
+
+Problem: records stored today can be opened by a later quantum computer (TH-32). Two stored things depend on X25519: the team key sealed in each roster, and the content key of a submission. The rest is symmetric, and signatures can only be forged live.
+
+Decision: a suite `cc1-xwing`, which is `cc1` with X-Wing for its seals (§15).
+- **Small on purpose.** Four record types use it. A member's X-Wing key is derived from the bundle they hold and published in one new public record, so a team needs no re-key, phrase or approval.
+- **A team switches as a whole,** during an owner's `reconcile`, once every member's key is published, and never goes back.
+- **`cc1` stays the default and fully supported.** One setting, `postQuantum`, off by default, lets an integration use the new suite.
+- **A draft first.** It lives on its own branch, writes a numbered draft id, and holds test data only. A released reader is a promise to read the format for good (§10), so it isn't merged into a release before the freeze conditions of §15.7 are met.
+- **The name** says what the suite is. `cc2` stays free for a change unrelated to quantum computers. Not `cc1-pq`: signatures stay Ed25519.
+
+Rejected:
+- **ML-DSA signatures now:** nothing recorded today depends on them, and they add about 8 KB per member. A later suite can add them.
+- **Mixed rosters,** each member sealed with the best key they have: one `cc1` seal exposes the team key.
+- **Storing a new random key in the bundle:** a new bundle layout, a re-wrap of every bundle, and a new transfer layout, for the same guarantee. The derivation needs a cryptographer's review instead (§15.7).
+- **A smaller roster** (seals in their own records): it pays off above about 100 members; most teams are smaller.
+- **X-Wing for transfers** (§3.8): never stored, and the channel stays on the device.
+- **A post-quantum PIN evaluation:** no standard one exists. Encrypting PIN wraps at rest covers a data thief, at once and for existing accounts.
+- **Merging the suite early, switched off:** its readers would ship with the next release and freeze a format still being tested.
+
+Consequence: nothing for existing integrations until they turn it on. Those that do have the duties of §15.5. Opening a team costs more: about 110 KB at 50 members and 218 KB at 100, against 42 and 83. A member who never comes back keeps their team in `cc1` until an owner removes them; the overview names them.
