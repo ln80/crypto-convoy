@@ -23,6 +23,13 @@ export interface MemberBundle {
   readonly floor: Anchor;
 }
 
+/** A bundle that opened, not yet checked against its published keys (§4.3): only its floor may be used. */
+export type UncheckedBundle = Omit<MemberBundle, "published">;
+
+export function wipePairs(suite: Suite, bundles: readonly Pick<MemberBundle, "pairs">[]): void {
+  for (const { pairs } of bundles) suite.wipe(pairs.signing.secretKey, pairs.encryption.secretKey);
+}
+
 /** Commits; a refused write is `STALE_VERSION` (§6.6 step 5, §12). */
 export async function commitTeam(store: RecordStore, ops: readonly WriteOp[]): Promise<void> {
   try {

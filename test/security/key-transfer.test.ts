@@ -12,6 +12,7 @@ import { ContentStore, addParts, read } from "../support/content-store.js";
 import { TamperingStore } from "../support/fake-store.js";
 import { StoreConflictError } from "../../src/errors.js";
 import { forgeMemberKeys, strangerKeys } from "../support/forge.js";
+import { meter } from "../support/meter.js";
 import { team } from "../support/teams.js";
 
 const failed = expect.objectContaining({ code: "DECRYPTION_FAILED" });
@@ -127,5 +128,83 @@ describe("SP-02: an export and a receiver wipe the copies they own (review 076 E
     expect(wiped.filter((v) => v.length === 32).length).toBeGreaterThan(0);
     spy.mockRestore();
     expect(read(await (await session.openItem("item-1")).part(0, content.get("item-1", 0)))).toBe("kept working");
+  });
+});
+
+describe("SP-02: opening a team downloads each record once, and checks as much (D-74)", () => {
+  const mismatch = expect.objectContaining({ code: "TRUST_FAILURE", reason: "key_mismatch" });
+  const own = { type: "member-keys", accountId: "dave" };
+
+  /** dave joined and waits: no roster names his keys, so only the bundle check can refuse others. */
+  async function waiting() {
+    const { w } = await team("bob");
+    const dave = await w.account("dave");
+    await dave.vault.joinTeam("team-1");
+    const page = (store = new TamperingStore(w.server.as("dave"))) => ({ store, anchors: new MemoryLocalKeyStore(), clock: w.clock });
+    return { w, dave, page };
+  }
+
+  it("a split open: three requests in the vault, two in the page, the chain always before the keys", async () => {
+    const { alice, w } = await setup();
+    (await alice.vault.openTeam("team-1")).close(); // the floor is at the tip
+    const vault = meter(alice.store as never);
+    const receiver = await createTeamKeyReceiver("alice", "team-1");
+    const transfer = await alice.vault.exportTeamKeys("team-1", receiver.request);
+    expect(vault.queries.map((q) => q.type)).toEqual(["member-keys-wrap", "team-key-version", "member-keys"]);
+    expect(vault.calls).toBe(3);
+    const store = new TamperingStore(w.server.as("alice"));
+    const page = meter(store as never);
+    expect((await receiver.openTeam({ store, anchors: new MemoryLocalKeyStore(), clock: w.clock }, transfer)).state).toBe("ready");
+    // Keys listed first could miss some a newer version names: a false trust failure.
+    expect(page.queries.map((q) => q.type)).toEqual(["team-key-version", "member-keys"]);
+    expect(page.calls).toBe(2);
+  });
+
+  it("a waiting member shown other keys under their name: refused in the vault, the export and the page", async () => {
+    const { w, dave, page } = await waiting();
+    const receiver = await createTeamKeyReceiver("dave", "team-1");
+    const transfer = await dave.vault.exportTeamKeys("team-1", receiver.request);
+    const other = forgeMemberKeys("dave", 1, strangerKeys());
+    const session = await receiver.openTeam(page(new TamperingStore(w.server.as("dave")).replace(own, other)), transfer);
+    expect(session.failure).toEqual(mismatch);
+    dave.store.replace(own, other);
+    expect((await dave.vault.openTeam("team-1")).failure).toEqual(mismatch);
+    const again = await createTeamKeyReceiver("dave", "team-1");
+    const commits = dave.store.commits.length;
+    await expect(dave.vault.exportTeamKeys("team-1", again.request)).rejects.toEqual(mismatch);
+    expect(dave.store.commits.length).toBe(commits);
+  });
+
+  it("keys the list leaves out or repeats are asked for by their identity", async () => {
+    const { w, dave, page } = await waiting();
+    const open = async (store: TamperingStore) => {
+      const receiver = await createTeamKeyReceiver("dave", "team-1");
+      return receiver.openTeam(page(store), await dave.vault.exportTeamKeys("team-1", receiver.request));
+    };
+    const list = { type: "member-keys", teamId: "team-1" } as const;
+    expect((await open(new TamperingStore(w.server.as("dave")).hideInList(list, { accountId: "dave" }))).state).toBe("pending");
+    // Another record at the same version, listed first: neither is picked.
+    const twice = new TamperingStore(w.server.as("dave"));
+    const honest = twice.list.bind(twice);
+    twice.list = async (query) => (query.type === "member-keys" ? [forgeMemberKeys("dave", 1, strangerKeys()), ...(await honest(query))] : honest(query));
+    expect((await open(twice)).state).toBe("pending");
+    // Withheld both ways: refused, as before.
+    await expect(open(new TamperingStore(w.server.as("dave")).drop(own as never).hideInList(list, { accountId: "dave" }))).rejects.toEqual(expect.objectContaining({ code: "MALFORMED_RECORD" }));
+  });
+
+  it("a page whose store fails while opening keeps no key", async () => {
+    const { dave, page, w } = await waiting();
+    const receiver = await createTeamKeyReceiver("dave", "team-1");
+    const transfer = await dave.vault.exportTeamKeys("team-1", receiver.request);
+    const wiped: Uint8Array[] = [];
+    const wipe = cc1.wipe.bind(cc1);
+    const spy = vi.spyOn(cc1, "wipe").mockImplementation((...values: Uint8Array[]) => {
+      wiped.push(...values);
+      wipe(...values);
+    });
+    const store = new TamperingStore(w.server.as("dave")).failOn({ type: "member-keys", teamId: "team-1" });
+    await expect(receiver.openTeam(page(store), transfer)).rejects.toEqual(expect.objectContaining({ code: "STORE_ERROR" }));
+    spy.mockRestore();
+    expect(wiped.some((v) => v.length === 64)).toBe(true);
   });
 });

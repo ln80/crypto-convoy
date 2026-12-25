@@ -381,6 +381,7 @@ Freeze candidate when two reviews in a row, in different modes, at least one `ad
 | 092-G | Hardening | Low | Fixed | `share.v1.json`: refused envelopes and link encodings |
 | 093-A | Overclaim | Low | Fixed | §7.3, TH-23, D-71: a streamed read of forged parts fails only at its end (edit) |
 | 096-A | Spec cost | Low | Fixed | D-73: `overview` and `reconcile` read the history only when an active account waits for access; narrows 061-B (plan 049) |
+| 096-B | Spec cost | Low | Fixed | D-74: an open and a re-key read the account's own keys from the team's list; extends 087-B to them (plan 050) |
 
 ## Residuals
 

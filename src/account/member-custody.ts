@@ -3,12 +3,12 @@ import type { Anchor } from "../encoding/link.js";
 import { assertLive } from "../blocks/live.js";
 import { ConvoyError, StoreConflictError, isConvoyError, trustFailure } from "../errors.js";
 import { decodeRequest, sealTransfer } from "../records/transfer.js";
-import { loadChain } from "../team/load.js";
+import type { VerifiedChain } from "../team/chain.js";
+import { checkedBundles, loadChain, loadTeam } from "../team/load.js";
 import { callPort, type WriteOp } from "../ports.js";
-import { createMemberKeys, keysHash, memberKeysToJson, parseMemberKeys, type MemberKeysProofs, consecutiveVersions } from "../records/member-keys.js";
+import { createMemberKeys, keysHash, memberKeysToJson, type MemberKeysProofs, consecutiveVersions } from "../records/member-keys.js";
 import {
   bundleKeyPairs,
-  checkBundle,
   createMemberKeysWrap,
   generateBundle,
   memberKeysWrapToJson,
@@ -18,7 +18,7 @@ import {
   type MemberKeysWrap,
 } from "../records/member-keys-wrap.js";
 import { createTeamKeyVersion, recordHash, teamKeyVersionToJson, type TeamKeyVersion } from "../records/team-key-version.js";
-import type { MemberBundle, TeamPorts } from "../team/context.js";
+import { wipePairs, type MemberBundle, type TeamPorts, type UncheckedBundle } from "../team/context.js";
 import { TeamSession, sessionInternals } from "../team/session.js";
 import type { AccountPorts, OpenAccount } from "./context.js";
 
@@ -73,31 +73,37 @@ export async function heldKeys(ports: AccountPorts, account: OpenAccount): Promi
   return teams;
 }
 
-/** Every member key bundle of this account for the team, newest first, checked against the published keys. */
-export async function openBundles(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<MemberBundle[]> {
-  const { store, suite } = ports;
-  const { accountId } = account;
+/**
+ * Every member key bundle of this account for the team, newest first, not yet checked against the
+ * published keys. The caller owns the keys: it checks them (`checkedBundles`) before any use, and wipes them.
+ */
+export async function unwrapBundles(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<UncheckedBundle[]> {
+  const { suite } = ports;
   const opened = (await openedWraps(ports, account))
     .filter(({ wrap }) => wrap.teamId === teamId)
     .sort((a, b) => b.wrap.memberKeysVersion - a.wrap.memberKeysVersion);
-  const bundles: MemberBundle[] = [];
-  try {
-    // One wrap per version: the server listing one twice would have the clean-up delete the live one (review 059 D, §4.3).
-    if (opened.some((o, i) => i > 0 && o.wrap.memberKeysVersion === opened[i - 1]!.wrap.memberKeysVersion)) throw trustFailure("key_mismatch");
-    for (const { wrap, bundle } of opened) {
-      const json = await callPort(() => store.get({ type: "member-keys", teamId, accountId, memberKeysVersion: wrap.memberKeysVersion }));
-      const published = parseMemberKeys(json, { teamId, accountId, memberKeysVersion: wrap.memberKeysVersion });
-      // A wrap that opens is the account's: one its published keys don't match is a trust failure, not absent.
-      checkBundle(suite, bundle, published);
-      bundles.push({ memberKeysVersion: wrap.memberKeysVersion, published, pairs: bundleKeyPairs(suite, bundle), floor: bundle.floor });
-    }
-  } catch (error) {
-    // Nothing opened survives a failure (review 049 I).
-    for (const { bundle } of opened) suite.wipe(bundle.signingSeed, bundle.encryptionSecretKey);
-    for (const b of bundles) suite.wipe(b.pairs.signing.secretKey);
-    throw error;
+  const bundles = opened.map(({ wrap, bundle }) => ({ memberKeysVersion: wrap.memberKeysVersion, pairs: bundleKeyPairs(suite, bundle), floor: bundle.floor }));
+  // The seeds are copied into the key pairs; the encryption secrets are the pairs' own.
+  for (const { bundle } of opened) suite.wipe(bundle.signingSeed);
+  // One wrap per version: the server listing one twice would have the clean-up delete the live one (review 059 D, §4.3).
+  if (bundles.some((b, i) => i > 0 && b.memberKeysVersion === bundles[i - 1]!.memberKeysVersion)) {
+    wipePairs(suite, bundles);
+    throw trustFailure("key_mismatch");
   }
   return bundles;
+}
+
+/** The same bundles, checked against the published keys, for a call that doesn't load the team's chain. */
+export async function openBundles(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<MemberBundle[]> {
+  const bundles = await unwrapBundles(ports, account, teamId);
+  try {
+    // A wrap that opens is the account's: one its published keys don't match is a trust failure, not absent.
+    return await checkedBundles(ports, account.accountId, teamId, bundles, []);
+  } catch (error) {
+    // Nothing opened survives a failure (review 049 I).
+    wipePairs(ports.suite, bundles);
+    throw error;
+  }
 }
 
 interface NewMemberKeysOptions {
@@ -117,11 +123,15 @@ interface NewMemberKeysOptions {
  * wrap, which the server creates only in that batch (D-58).
  */
 export async function nextMemberKeysVersion(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<number> {
-  const published = await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId: account.accountId }));
+  return nextVersionIn(await callPort(() => ports.store.list({ type: "member-keys", teamId, accountId: account.accountId })), account.accountId);
+}
+
+/** The same, from the team's published keys as just listed. */
+export function nextVersionIn(published: readonly unknown[], accountId: string): number {
   // One above the consecutive history of published versions, garbled records included (D-58): an
   // entry with no version, or one listed far above that history, can't push the counter out of range
   // or block the next keys (review 049 F, review 052 C). The history is at most the list's length.
-  return (consecutiveVersions(published).get(account.accountId) ?? 0) + 1;
+  return (consecutiveVersions(published).get(accountId) ?? 0) + 1;
 }
 
 /** New member keys: the published record, with its proof, and its wrap with its anchor floor (§5.9). */
@@ -247,15 +257,26 @@ export async function recordVaultAnchor(ports: AccountPorts, accountId: string, 
  */
 export async function openSession(ports: AccountPorts, account: OpenAccount, teamId: string): Promise<TeamSession> {
   if (!ports.anchors) throw new Error("crypto-convoy: give the vault `anchors` to open teams in its context, or use exportTeamKeys");
-  let bundles: MemberBundle[];
+  let unchecked: UncheckedBundle[] = [];
+  let bundles: MemberBundle[] = [];
+  let session: TeamSession;
   try {
-    bundles = await openBundles(ports, account, teamId);
+    unchecked = await unwrapBundles(ports, account, teamId);
+    const vault = await vaultAnchorOf(ports, account.accountId, teamId);
+    const roots = vault ? [vault] : [];
+    let chain: VerifiedChain | undefined;
+    if (unchecked.length > 0) {
+      const team = await loadTeam(ports, account.accountId, teamId, unchecked, roots);
+      chain = team.chain;
+      bundles = await checkedBundles(ports, account.accountId, teamId, unchecked, team.listed);
+    }
+    session = await TeamSession.open(teamPorts(ports), account.accountId, teamId, bundles, roots, chain);
   } catch (error) {
+    // Nothing opened survives a failure (review 049 I).
+    wipePairs(ports.suite, unchecked);
     if (isConvoyError(error, "TRUST_FAILURE")) return TeamSession.failed(teamPorts(ports), account.accountId, teamId, error);
     throw error;
   }
-  const vault = await vaultAnchorOf(ports, account.accountId, teamId);
-  const session = await TeamSession.open(teamPorts(ports), account.accountId, teamId, bundles, vault ? [vault] : []);
   if (bundles.length > 0 && session.state !== "unverified") {
     const internals = sessionInternals(session);
     const tip = internals.current();
@@ -280,17 +301,17 @@ function teamPorts({ suite, store, anchors, clock, settings }: AccountPorts): Te
 export async function exportBundles(ports: AccountPorts, account: OpenAccount, teamId: string, request: string): Promise<string> {
   const { suite } = ports;
   const receiver = decodeRequest(suite, request);
-  const opened = await openBundles(ports, account, teamId);
-  let bundles = opened;
+  const opened = await unwrapBundles(ports, account, teamId);
   // The export owns what it opened: wiped once sealed, or on any failure first (review 076 E, 077 D).
   try {
-    if (bundles.length === 0) throw new ConvoyError("NOT_GRANTED");
+    if (opened.length === 0) throw new ConvoyError("NOT_GRANTED");
     const vault = await vaultAnchorOf(ports, account.accountId, teamId);
-    const chain = await loadChain(ports, account.accountId, teamId, bundles, vault ? [vault] : []);
+    const { chain, listed } = await loadTeam(ports, account.accountId, teamId, opened, vault ? [vault] : []);
+    const checked = await checkedBundles(ports, account.accountId, teamId, opened, listed);
     const tip = chain.records.at(-1)!;
     const tipHash = chain.hashes.get(tip.version)!;
     await recordVaultAnchor(ports, account.accountId, teamId, { version: tip.version, hash: tipHash });
-    bundles = await maintainBundles(ports, account, teamId, bundles, tip, tipHash);
+    const bundles = await maintainBundles(ports, account, teamId, checked, tip, tipHash);
     return sealTransfer(
       suite,
       receiver,
@@ -306,7 +327,7 @@ export async function exportBundles(ports: AccountPorts, account: OpenAccount, t
       })),
     );
   } finally {
-    for (const b of opened) suite.wipe(b.pairs.signing.secretKey, b.pairs.encryption.secretKey);
+    wipePairs(suite, opened);
   }
 }
 

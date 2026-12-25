@@ -4,6 +4,8 @@ Scope: requests, sequential trips and data per flow with suite `cc1`, on `2f032e
 
 **Answer.** The design is cheap where people spend their time: opening, writing and sharing an item is one small request or none. One thing in the library was worth fixing: an owner's quiet check downloaded a team's whole history (A). It is fixed by D-73 ([plan 049](../plans/049-quiet-owner-check.plan.md)). `RecordStore` should stay as it is.
 
+**Since then:** a second saving, B, missed at first: an open fetched the account's own keys, then downloaded them again in the team's list. Fixed by D-74 ([plan 050](../plans/050-lighter-team-open.plan.md)). The tables show 1.3.0, before both fixes.
+
 ## Measured
 
 Method: a throwaway script (deleted) ran real flows on the testing kit's store and counted each call and the JSON it returned. Cells are requests / KB received. **Every call in these team flows is sequential**, so requests are also round trips. KB is uncompressed JSON; `gzip` would cut it by about half. OPRF calls aren't counted.
@@ -85,7 +87,7 @@ What is lost is early detection. A server hiding a former member's newer keys is
 - **The inbox fetched again for each submission.** A cache would save about 0.3 KB each.
 - **`warnings()` one team at a time.** Plan 046 already weighed this.
 - **A device cache of the history.** New state for what A mostly solves.
-- **`secureAccount` and replacing the phrase**, at 7 to 8 requests per team, listing every team's wraps again for each one. Both are rare and small at 1 to 5 teams, and their fresh reads belong to rules hardened by D-58 and reviews 059 C and 074 B.
+- **`secureAccount` and replacing the phrase** list every team's wraps again for each team. B removes two requests per team; the rest stays. Both are rare and small at 1 to 5 teams, and their fresh reads belong to rules hardened by D-58 and reviews 059 C and 074 B.
 - **A waiting joiner's open reads the history** to look for an older access. A page that polls should first ask for versions above the one it has: one request, and an approval is always a new version (D-37).
 
 ## Already fine

@@ -126,9 +126,10 @@ export class TeamSession {
   }
 
   /** @internal Built by the vault, which hands over only this team's keys (§5.8). */
-  static async open(ports: TeamPorts, accountId: string, teamId: string, bundles: readonly MemberBundle[], extraRoots: readonly Anchor[] = []) {
+  static async open(ports: TeamPorts, accountId: string, teamId: string, bundles: readonly MemberBundle[], extraRoots: readonly Anchor[] = [], chain?: VerifiedChain) {
     const session = new TeamSession(ports, accountId, teamId, bundles, extraRoots);
-    await session.#load();
+    // `chain`: just verified by the opener from these same roots (§5.8, D-74); every reload downloads it again.
+    await session.#load(chain);
     return session;
   }
 
@@ -431,21 +432,21 @@ export class TeamSession {
     return this.#chain?.records.at(-1);
   }
 
-  async #load(): Promise<void> {
+  async #load(verified?: VerifiedChain): Promise<void> {
     if (this.#bundles.length === 0) {
       this.#state = "not-joined";
       return;
     }
     try {
-      await this.#verify();
+      await this.#verify(verified);
     } catch (error) {
       if (!isConvoyError(error, "TRUST_FAILURE")) throw error;
       this.#markUnverified(error);
     }
   }
 
-  async #verify(): Promise<void> {
-    const chain = this.#keepOlder(await loadChain(this.#ports, this.accountId, this.teamId, this.#bundles, this.#extraRoots));
+  async #verify(verified?: VerifiedChain): Promise<void> {
+    const chain = this.#keepOlder(verified ?? (await loadChain(this.#ports, this.accountId, this.teamId, this.#bundles, this.#extraRoots)));
     const own = await openOwnAccess(this.#ports, this.accountId, chain, (v) => chainFrom(this.#ports, this.teamId, chain, v), this.#bundles);
 
     this.#chain = own?.chain ?? chain;

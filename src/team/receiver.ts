@@ -1,11 +1,11 @@
 // The receiving side of a team key transfer (§3.8, D-29): one receiver, one transfer.
-import { decryptionFailed, isConvoyError, trustFailure } from "../errors.js";
-import { callPort, resolveSettings, systemClock, type AnchorStore, type Clock, type RecordStore, type Settings } from "../ports.js";
-import { parseMemberKeys } from "../records/member-keys.js";
+import { decryptionFailed, isConvoyError } from "../errors.js";
+import { resolveSettings, systemClock, type AnchorStore, type Clock, type RecordStore, type Settings } from "../ports.js";
 import { bundleKeyPairs } from "../records/member-keys-wrap.js";
 import { encodeRequest, openTransfer } from "../records/transfer.js";
 import { CURRENT_SUITE, ready } from "../suites/registry.js";
-import type { MemberBundle } from "./context.js";
+import { wipePairs, type TeamPorts, type UncheckedBundle } from "./context.js";
+import { checkedBundles, loadTeam } from "./load.js";
 import { TeamSession } from "./session.js";
 import { checkId } from "../encoding/json.js";
 
@@ -48,13 +48,10 @@ export async function createTeamKeyReceiver(accountId: string, teamId: string): 
       } finally {
         suite.wipe(pair.secretKey);
       }
-      // On any failure below, the opened keys are wiped: the session never gets them (review 049 I).
-      const wipeAll = () => {
-        for (const b of opened) suite.wipe(b.signingSeed, b.encryptionSecretKey);
-        for (const b of bundles) suite.wipe(b.pairs.signing.secretKey, b.pairs.encryption.secretKey);
-      };
-      const bundles: MemberBundle[] = [];
-      let teamPorts;
+      const unchecked = opened.map((b): UncheckedBundle => ({ memberKeysVersion: b.memberKeysVersion, pairs: bundleKeyPairs(suite, b), floor: b.floor }));
+      // The seeds are copied into the key pairs; the encryption secrets are the pairs' own (review 077 D).
+      for (const b of opened) suite.wipe(b.signingSeed);
+      let teamPorts: TeamPorts | undefined;
       try {
         teamPorts = {
           suite,
@@ -63,34 +60,15 @@ export async function createTeamKeyReceiver(accountId: string, teamId: string): 
           clock: ports.clock ?? systemClock,
           settings: resolveSettings(ports.settings),
         };
+        const { chain, listed } = await loadTeam(teamPorts, accountId, teamId, unchecked);
+        const bundles = await checkedBundles(teamPorts, accountId, teamId, unchecked, listed);
+        return await TeamSession.open(teamPorts, accountId, teamId, bundles, [], chain);
       } catch (error) {
-        wipeAll();
+        // On any failure, the opened keys are wiped: the session never gets them (review 049 I).
+        wipePairs(suite, unchecked);
+        if (teamPorts && isConvoyError(error, "TRUST_FAILURE")) return TeamSession.failed(teamPorts, accountId, teamId, error);
         throw error;
       }
-      try {
-        for (const bundle of opened) {
-          const json = await callPort(() =>
-            ports.store.get({ type: "member-keys", teamId, accountId, memberKeysVersion: bundle.memberKeysVersion }),
-          );
-          const published = parseMemberKeys(json, { teamId, accountId, memberKeysVersion: bundle.memberKeysVersion });
-          const pairs = bundleKeyPairs(suite, bundle);
-          const matches =
-            suite.equal(pairs.signing.publicKey, published.signingPublicKey) &&
-            suite.equal(pairs.encryption.publicKey, published.encryptionPublicKey);
-          if (!matches) {
-            suite.wipe(pairs.signing.secretKey, pairs.encryption.secretKey);
-            throw trustFailure("key_mismatch");
-          }
-          bundles.push({ memberKeysVersion: bundle.memberKeysVersion, published, pairs, floor: bundle.floor });
-        }
-      } catch (error) {
-        wipeAll();
-        if (isConvoyError(error, "TRUST_FAILURE")) return TeamSession.failed(teamPorts, accountId, teamId, error);
-        throw error;
-      }
-      // The seeds are copied into the key pairs; the encryption secrets are the pairs' own (review 077 D).
-      for (const b of opened) suite.wipe(b.signingSeed);
-      return TeamSession.open(teamPorts, accountId, teamId, bundles);
     },
   };
 }

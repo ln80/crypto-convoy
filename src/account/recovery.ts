@@ -3,16 +3,16 @@ import type { Anchor } from "../encoding/link.js";
 import { assertLive } from "../blocks/live.js";
 import { ConvoyError, isConvoyError, trustFailure } from "../errors.js";
 import { checkId } from "../encoding/json.js";
-import { verifiedChain } from "../team/load.js";
-import { consecutiveVersions, namesVersion, parseMemberKeys } from "../records/member-keys.js";
+import { checkedBundles, publishedKeys, verifiedTeam } from "../team/load.js";
+import { consecutiveVersions } from "../records/member-keys.js";
 import { checkPublicKeys } from "../records/member-keys-wrap.js";
 import { callPort } from "../ports.js";
 import { openAccountKeyWrap, openRecoveryPublicKey } from "../records/account-key-wrap.js";
 import type { KeyPair, Suite } from "../suites/suite.js";
 import { utf8 } from "../internal/bytes.js";
-import type { MemberBundle } from "../team/context.js";
+import { wipePairs, type MemberBundle } from "../team/context.js";
 import type { AccountPorts, OpenAccount } from "./context.js";
-import { heldKeys, newMemberKeys, nextMemberKeysVersion, openBundles, openedWraps, recordVaultAnchor, vaultAnchorOf, type HeldKeys } from "./member-custody.js";
+import { heldKeys, newMemberKeys, nextVersionIn, openBundles, openedWraps, recordVaultAnchor, unwrapBundles, vaultAnchorOf, type HeldKeys } from "./member-custody.js";
 import { deriveRecoveryKeys } from "./recovery-key.js";
 import { commit, readWrap } from "./unlock-methods.js";
 
@@ -161,17 +161,25 @@ export async function rekeyTeam(
   signer?: KeyPair,
   ownerAnchor?: Anchor,
 ): Promise<void> {
-  const bundles = await openBundles(ports, account, teamId);
-  const [newest] = bundles;
-  // With an owner's anchor, a team whose wraps are gone is re-keyed too: that anchor is the only root (D-59).
-  if (!newest && !ownerAnchor) throw new ConvoyError("NOT_GRANTED");
-  const vault = ownerAnchor ? null : await vaultAnchorOf(ports, account.accountId, teamId);
-  const roots = ownerAnchor ? [ownerAnchor] : [newest!.floor, vault].filter((a): a is Anchor => a !== null && a !== undefined);
-  const chain = await verifiedChain(ports, teamId, roots);
-  const tip = chain.records.at(-1)!;
-  const floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
-  const options = { recoveryPublicKey, floor, ...(signer ? { recoverySigningSecretKey: signer.secretKey } : {}) };
-  await commit(ports, newMemberKeys(ports, account, teamId, await nextMemberKeysVersion(ports, account, teamId), options).ops);
+  const bundles = await unwrapBundles(ports, account, teamId);
+  let floor: Anchor;
+  try {
+    const [newest] = bundles;
+    // With an owner's anchor, a team whose wraps are gone is re-keyed too: that anchor is the only root (D-59).
+    if (!newest && !ownerAnchor) throw new ConvoyError("NOT_GRANTED");
+    const vault = ownerAnchor ? null : await vaultAnchorOf(ports, account.accountId, teamId);
+    const roots = ownerAnchor ? [ownerAnchor] : [newest!.floor, vault].filter((a): a is Anchor => a !== null && a !== undefined);
+    const { chain, listed } = await verifiedTeam(ports, teamId, roots);
+    // Held keys that don't match their published record stop the re-key (§4.3), before anything is written.
+    await checkedBundles(ports, account.accountId, teamId, bundles, listed);
+    const tip = chain.records.at(-1)!;
+    floor = { version: tip.version, hash: chain.hashes.get(tip.version)! };
+    const options = { recoveryPublicKey, floor, ...(signer ? { recoverySigningSecretKey: signer.secretKey } : {}) };
+    await commit(ports, newMemberKeys(ports, account, teamId, nextVersionIn(listed, account.accountId), options).ops);
+  } finally {
+    // The keys being replaced sign nothing here.
+    wipePairs(ports.suite, bundles);
+  }
   await recordVaultAnchor(ports, account.accountId, teamId, floor, ownerAnchor !== undefined);
   // An owner's anchor replaces every root of this context, its local anchor included: the device it runs on opens the repaired chain (D-54).
   // In a split layout (no `anchors` here) the receiving context's anchor isn't replaced: clear it there and transfer again (D-54, review 073 G).
@@ -263,17 +271,14 @@ function newerPublished(accountId: string, held: readonly HeldKeys[], listed: re
  * record; `null` when one fails: that team alone fails (D-58).
  */
 async function carriedRecoveryKey(ports: AccountPorts, accountId: string, teamId: string, held: readonly HeldKeys[], listed: readonly unknown[]): Promise<Uint8Array | null> {
-  const { store, suite } = ports;
+  const { suite } = ports;
   try {
     // One wrap per version, as in `openBundles` (review 059 D).
     if (held.some((h, i) => i > 0 && h.memberKeysVersion === held[i - 1]!.memberKeysVersion)) throw trustFailure("key_mismatch");
     let newest: Uint8Array | null = null;
     for (const keys of held) {
       const { memberKeysVersion } = keys;
-      const matches = listed.filter((json) => namesVersion(json, accountId, memberKeysVersion));
-      // Not listed exactly once: asked for by its identity. Either answer must match the held keys.
-      const json = matches.length === 1 ? matches[0] : await callPort(() => store.get({ type: "member-keys", teamId, accountId, memberKeysVersion }));
-      const record = parseMemberKeys(json, { teamId, accountId, memberKeysVersion });
+      const record = await publishedKeys(ports, { teamId, accountId, memberKeysVersion }, listed);
       checkPublicKeys(suite, keys, record);
       newest ??= record.recoveryPublicKey;
     }
