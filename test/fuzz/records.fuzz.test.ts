@@ -9,6 +9,7 @@ import { Reader } from "../../src/encoding/canonical.js";
 import { decodeAnchor, decodeInvite, decodeLinkKey, decodeShareSecret } from "../../src/encoding/link.js";
 import { ConvoyError } from "../../src/errors.js";
 import { decodeRequest, openTransfer } from "../../src/records/transfer.js";
+import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { parsers } from "../support/parsers.js";
 import { sampleRecords } from "../support/records.js";
@@ -58,9 +59,9 @@ describe("SP-18: decoders", () => {
   });
 });
 
-describe("SP-18: record parsers", () => {
-  const sample = sampleRecords();
-  const parse = parsers(sample.submissionId);
+describe.each([cc1, cc1Xwing].map((suite) => ({ id: suite.id, suite })))("SP-18: record parsers, team records in $id", ({ suite }) => {
+  const sample = sampleRecords(suite);
+  const parse = parsers(sample);
   const anyJson = fc.oneof(
     fc.constant(null),
     fc.boolean(),

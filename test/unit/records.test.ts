@@ -7,16 +7,18 @@ import { parseMemberKeys } from "../../src/records/member-keys.js";
 import { openMemberKeysWrap, parseMemberKeysWrap } from "../../src/records/member-keys-wrap.js";
 import { openEnvelope, openSubmissionPart, parseSubmission } from "../../src/records/submission.js";
 import { createTeamKeyVersion, openRosterEntry, parseTeamKeyVersion, rosterEntryOf, teamKeyVersionToJson } from "../../src/records/team-key-version.js";
+import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 import { parsers } from "../support/parsers.js";
 import { sampleRecords } from "../support/records.js";
 
-const sample = sampleRecords();
-const { records, secrets } = sample;
+const suites = [cc1, cc1Xwing].map((suite) => ({ id: suite.id, sample: sampleRecords(suite) }));
+const { records, secrets } = suites[0]!.sample;
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-describe("records round-trip", () => {
-  it.each(Object.entries(parsers(sample.submissionId)))("%s parses its own JSON", (_, parse) => {
+describe.each(suites)("records round-trip, team records in $id", ({ sample }) => {
+  const { records, secrets } = sample;
+  it.each(Object.entries(parsers(sample)))("%s parses its own JSON", (_, parse) => {
     expect(() => parse(JSON.parse(JSON.stringify(records[_ as keyof typeof records])))).not.toThrow();
   });
 
@@ -31,7 +33,7 @@ describe("records round-trip", () => {
     expect(opened.floor).toEqual(secrets.bundle.floor);
 
     const version = parseTeamKeyVersion(records["team-key-version"], { teamId: "team-1" });
-    expect([...openRosterEntry(version, rosterEntryOf(version, "alice")!, secrets.pairs.encryption)]).toEqual([...secrets.teamKey]);
+    expect([...openRosterEntry(version, rosterEntryOf(version, "alice")!, secrets.sealTo)]).toEqual([...secrets.teamKey]);
 
     const item = parseItem(records.item, { teamId: "team-1", itemId: "item-1" });
     const itemKey = openItemKey(item, secrets.teamKey);

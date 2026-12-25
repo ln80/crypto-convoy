@@ -73,6 +73,8 @@ export function verifyChain(input: {
     } else if (previous) {
       if (!equal(record.prevHash, hashes.get(previous.version)!)) throw trustFailure("chain_conflict");
       if (!isOwner(previous, record.signer)) throw trustFailure("not_an_owner");
+      // A team that switched never goes back (§15.3).
+      if (previous.suite.kem && !record.suite.kem) throw trustFailure("chain_conflict");
     }
     // Every roster entry names keys its account published (§4.5 rule 4, D-46).
     for (const entry of record.roster) {

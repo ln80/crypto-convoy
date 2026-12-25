@@ -9,6 +9,7 @@ import { streamDecrypt, streamEncrypt, streamEncryptChunks } from "../../src/blo
 import { unwrap, wrap } from "../../src/blocks/wrap.js";
 import { fromBase64url, toBase64url } from "../../src/encoding/base64url.js";
 import { Reader, bytes, enc, string, u32, u64 } from "../../src/encoding/canonical.js";
+import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
 
 const flipped = (value: Uint8Array, index: number, bit: number) => {
@@ -60,20 +61,20 @@ describe("SP-03: wrap", () => {
   });
 });
 
-describe("SP-03: seal", () => {
-  const pair = cc1.generateEncryptionKeyPair();
+describe.each([cc1, cc1Xwing].map((suite) => ({ id: suite.id, suite })))("SP-03: seal in $id", ({ suite }) => {
+  const pair = suite.generateEncryptionKeyPair();
   test.prop([data, fc.nat(), fc.nat(7)])("round-trips and refuses any flipped bit", (body, index, bit) => {
-    const sealed = seal(cc1, pair.publicKey, "roster-seal", [string("t")], body);
-    expect([...open(cc1, pair, "roster-seal", [string("t")], sealed)]).toEqual([...body]);
-    expect(() => open(cc1, pair, "roster-seal", [string("t")], flipped(sealed, index, bit))).toThrow(
+    const sealed = seal(suite, pair.publicKey, "roster-seal", [string("t")], body);
+    expect([...open(suite, pair, "roster-seal", [string("t")], sealed)]).toEqual([...body]);
+    expect(() => open(suite, pair, "roster-seal", [string("t")], flipped(sealed, index, bit))).toThrow(
       fails("DECRYPTION_FAILED"),
     );
   });
 
   test.prop([data, id])("refuses another context", (body, team) => {
     fc.pre(team !== "t");
-    const sealed = seal(cc1, pair.publicKey, "roster-seal", [string("t")], body);
-    expect(() => open(cc1, pair, "roster-seal", [string(team)], sealed)).toThrow(fails("DECRYPTION_FAILED"));
+    const sealed = seal(suite, pair.publicKey, "roster-seal", [string("t")], body);
+    expect(() => open(suite, pair, "roster-seal", [string(team)], sealed)).toThrow(fails("DECRYPTION_FAILED"));
   });
 });
 

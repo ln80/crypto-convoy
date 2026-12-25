@@ -1,6 +1,6 @@
 // Inboxes (§7.4) and submissions to them (§7.5, §7.6).
 import { decodeLinkKey, encodeLinkKey } from "../encoding/link.js";
-import { ConvoyError, malformed } from "../errors.js";
+import { ConvoyError, malformed, trustFailure } from "../errors.js";
 import { callPort, type RecordStore } from "../ports.js";
 import { createInbox, inboxToJson, openInboxKey, parseInbox, type Inbox } from "../records/inbox.js";
 import {
@@ -76,6 +76,8 @@ export function openSubmissionRecord(
   checkId(submissionId);
   const { teamId, inboxId } = inbox;
   const record = parseSubmission(json, { teamId, inboxId, submissionId });
+  // An envelope is sealed to the inbox's key, so in its suite (§15.4).
+  if (record.suite !== inbox.suite) throw trustFailure("context_mismatch");
   const inboxKey = openInboxKey(inbox, teamKey);
   try {
     const envelope = openEnvelope(record, inboxKey);

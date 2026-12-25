@@ -185,3 +185,9 @@ At the freeze, §15 stays its own section and loses its draft label: folding it 
 - `test/compatibility/cc1-xwing.vectors.test.ts` checks it with a second X-Wing, built from Node's ML-KEM, SHA-3 and X25519 (OpenSSL), and with the library's encoder. No new dependency. The X-Wing half needs Node 24.7 or later and is skipped below; the payloads and signatures are checked on every version.
 - Twelve values were changed one by one; each change was caught.
 - Not replayed by the library yet: the error codes of the refused records, chains and links wait for the readers (step 3).
+
+**Step 3, suite and readers (2026-12-25).**
+
+- `cc1-xwing` is `cc1` with its seal replaced: a suite may carry a `kem`, and `blocks/seal.ts` then encapsulates and reuses `wrap`. The id stays `cc1-xwing-draft1`.
+- The library replays the draft vectors, refused cases with their exact code and reason; `linkRefused` waits for step 5. Samples, downgrade tests and fuzzing now run with the team's records in either suite.
+- Proven by breaking it: the never-back rule, the submission's suite, the hashed seals, the types allowed in the suite, the `member-kem` signature.

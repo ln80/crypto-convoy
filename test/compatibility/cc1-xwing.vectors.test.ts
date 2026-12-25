@@ -1,13 +1,24 @@
 /**
  * cc1-xwing.draft1.json, the post-quantum draft (§15, D-72), checked by a second implementation:
  * X-Wing from Node's own ML-KEM, SHA-3 and X25519 (OpenSSL, not libsodium), payloads from the
- * library's encoder (not the generator's). The library's readers replay the file once they exist
- * (plan 047 step 3). Prepares SP-28; the relabelled cases are SP-17's.
+ * library's encoder (not the generator's). Then the library's own readers replay it, refused cases
+ * included. Prepares SP-28; the relabelled cases are SP-17's.
  */
 import * as nodeCrypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { bytes, enc, list, optional, string, u32, u64, type Field } from "../../src/encoding/canonical.js";
+import { open as openSeal, seal } from "../../src/blocks/seal.js";
+import type { Label } from "../../src/encoding/labels.js";
+import { ConvoyError } from "../../src/errors.js";
+import { openSubmissionRecord } from "../../src/content/inbox.js";
+import { resolveSettings, systemClock } from "../../src/ports.js";
+import { openInboxKey, parseInbox } from "../../src/records/inbox.js";
+import { createMemberKem, deriveKemKeyPair, listedMemberKem, memberKemToJson, parseMemberKem } from "../../src/records/member-kem.js";
+import { parseMemberKeys } from "../../src/records/member-keys.js";
+import { openPreviousKey, openRosterEntry, parseTeamKeyVersion, recordHash, teamKeyVersionToJson } from "../../src/records/team-key-version.js";
+import { cc1Xwing } from "../../src/suites/cc1-xwing/index.js";
 import { cc1 } from "../../src/suites/cc1/index.js";
+import { verifyChain } from "../../src/team/chain.js";
 import { loadVectors, toField, tohex, unhex, type VectorField } from "../support/vectors.js";
 
 type Json = Record<string, unknown>;
@@ -34,13 +45,18 @@ interface Draft {
   };
   accounts: Record<string, { signingSeed: string; keysHash: string; kemPayload: string; kemSecretKey: string; kemPublicKey: string }>;
   derivations: { name: string; accountId: string; teamId: string; memberKeysVersion: number; kemSecretKey: string }[];
+  memberKeys: Json[];
   memberKem: Kem[];
+  memberKemRefused: ({ name: string; record: Json } & Outcome)[];
+  otherRecordsRefused: ({ name: string; record: Json } & Outcome)[];
+  chainCases: { name: string; chain: (number | string)[]; expect: { current?: number } & Partial<Outcome> }[];
   teamKeys: Record<string, string>;
   versions: Record<string, Version>;
   variants: Record<string, Version["record"]>;
   inbox: { secretKey: string; publicKey: string; linkKey: string; record: Json & { teamKeyVersion: number; publicKey: string; createdBy: string; createdAt: number; wrappedSecretKey: Wrapped } };
   contentKey: string;
   submittedAt: number;
+  submissionRefused: ({ name: string; record: Json } & Outcome)[];
   submission: { sealedEnvelope: string; submissionId: string };
   parts: { ciphertext: string; plaintext: string }[];
 }
@@ -193,4 +209,97 @@ describe.skipIf(!decapsulate)("cc1-xwing.draft1: X-Wing, by a second implementat
     const envelope = enc(bytes(unhex(v.contentKey)), u64(v.submittedAt), list(v.parts, (p) => enc(u32(v.parts.indexOf(p)), u64(unhex(p.ciphertext).length), bytes(blake(unhex(p.ciphertext))), bytes(new Uint8Array()))));
     expect(tohex(open(v.inbox.secretKey, unb64(v.submission.sealedEnvelope), "submission", context))).toBe(tohex(envelope));
   });
+});
+
+/** Exactly the code and reason a refused case names. */
+function outcomeOf(run: () => unknown): Partial<Outcome> {
+  try {
+    run();
+  } catch (error) {
+    if (!(error instanceof ConvoyError)) throw error;
+    return { error: error.code, ...(error.reason ? { reason: error.reason } : {}) };
+  }
+  return {};
+}
+const expected = ({ error, reason }: Partial<Outcome>) => ({ error, ...(reason ? { reason } : {}) });
+
+describe("cc1-xwing.draft1: replayed by the library", () => {
+  const accountIds = Object.keys(v.accounts);
+  const keysOf = (accountId: string) =>
+    parseMemberKeys(v.memberKeys.find((k) => k["accountId"] === accountId), { teamId: v.teamId, accountId, memberKeysVersion: 1 });
+  const pairOf = (accountId: string) =>
+    deriveKemKeyPair(cc1Xwing, { teamId: v.teamId, accountId, memberKeysVersion: 1 }, cc1.signingKeyPair(unhex(v.accounts[accountId]!.signingSeed)).secretKey);
+
+  it("is the file of the draft the library writes", () => expect(cc1Xwing.id).toBe(v.suite));
+
+  it("gives the X-Wing draft's own vectors", () => {
+    for (const { seed, pk, ct, ss } of v.xwing.vectors) {
+      expect(tohex(cc1Xwing.encryptionPublicKey(unhex(seed)))).toBe(pk);
+      expect(tohex(cc1Xwing.kem!.decapsulate(unhex(seed), unhex(ct)))).toBe(ss);
+    }
+  });
+
+  it.each(v.xwing.refusedPublicKeys)("refuses a public key: $name", ({ publicKey }) => {
+    expect(cc1Xwing.isLowOrder(unhex(publicKey))).toBe(true);
+    expect(outcomeOf(() => seal(cc1Xwing, unhex(publicKey), "submission", [], new Uint8Array(1)))).toEqual({ error: "MALFORMED_RECORD" });
+  });
+
+  const openVector = (sealed: string, secretKey = v.seal.secretKey, context = v.seal.context) =>
+    openSeal(cc1Xwing, { publicKey: new Uint8Array(), secretKey: unhex(secretKey) }, v.seal.label as Label, context.map(toField), unhex(sealed));
+  it("opens the seal", () => expect(tohex(openVector(v.seal.sealed))).toBe(v.seal.body));
+  it.each(v.seal.refused)("doesn't open: $name", (c) => expect(outcomeOf(() => openVector(c.sealed, c.secretKey, c.context))).toEqual(expected(c)));
+
+  it("derives, writes and reads every member-kem", () => {
+    for (const { record } of v.memberKem) {
+      const keys = keysOf(record.accountId);
+      const signing = cc1.signingKeyPair(unhex(v.accounts[record.accountId]!.signingSeed));
+      expect(tohex(pairOf(record.accountId).secretKey)).toBe(v.accounts[record.accountId]!.kemSecretKey);
+      expect(memberKemToJson(createMemberKem(cc1Xwing, keys, signing.secretKey))).toEqual(record);
+      expect(memberKemToJson(parseMemberKem(record, keys))).toEqual(record);
+      expect(listedMemberKem(v.memberKem.map((k) => k.record), keys)?.accountId).toBe(record.accountId);
+    }
+    for (const d of v.derivations) {
+      const { secretKey } = cc1.signingKeyPair(unhex(v.accounts[d.accountId]!.signingSeed));
+      expect(tohex(deriveKemKeyPair(cc1Xwing, d, secretKey).secretKey)).toBe(d.kemSecretKey);
+    }
+  });
+
+  it.each(v.memberKemRefused)("member-kem refused, and missing in a list: $name", (c) => {
+    expect(outcomeOf(() => parseMemberKem(c.record, keysOf("alice")))).toEqual(expected(c));
+    expect(listedMemberKem([c.record], keysOf("alice"))).toBeUndefined();
+  });
+
+  it.each(v.otherRecordsRefused)("never in this suite: $name", (c) =>
+    expect(outcomeOf(() => parseMemberKeys(c.record, { teamId: v.teamId, accountId: "alice" }))).toEqual(expected(c)));
+
+  it.each(v.chainCases)("chain: $name", ({ chain, expect: want }) => {
+    const run = () => {
+      const records = chain.map((c) => parseTeamKeyVersion(typeof c === "number" ? v.versions[c]!.record : v.variants[c], { teamId: v.teamId }));
+      return verifyChain({ records, anchors: [], memberKeys: accountIds.map(keysOf) });
+    };
+    if (want.error) expect(outcomeOf(run)).toEqual(expected(want));
+    else expect(run().records.at(-1)!.version).toBe(want.current);
+  });
+
+  it("opens every switched version, and the link back to cc1", () => {
+    for (const n of [2, 3]) {
+      const record = parseTeamKeyVersion(v.versions[n]!.record, { teamId: v.teamId });
+      expect(tohex(recordHash(record))).toBe(v.versions[n]!.recordHash);
+      expect(teamKeyVersionToJson(record)).toEqual(v.versions[n]!.record);
+      for (const entry of record.roster) expect(tohex(openRosterEntry(record, entry, pairOf(entry.accountId)))).toBe(v.teamKeys[n]);
+      expect(tohex(openPreviousKey(record, unhex(v.teamKeys[n]!)))).toBe(v.teamKeys[n - 1]);
+    }
+  });
+
+  const ports = { suite: cc1, clock: systemClock, settings: resolveSettings() };
+  const inbox = () => parseInbox(v.inbox.record, { teamId: v.teamId, inboxId: "inbox-1" });
+  const teamKey = () => unhex(v.teamKeys[2]!);
+  it("opens the inbox, the submission and its parts", async () => {
+    expect(tohex(openInboxKey(inbox(), teamKey()).secretKey)).toBe(v.inbox.secretKey);
+    const opened = openSubmissionRecord(ports, inbox(), teamKey(), v.submission.submissionId, v.submission);
+    expect(opened.createdAt).toBe(v.submittedAt);
+    for (const [i, part] of v.parts.entries()) expect(tohex(await opened.part(i, unhex(part.ciphertext)))).toBe(part.plaintext);
+  });
+  it.each(v.submissionRefused)("submission refused: $name", (c) =>
+    expect(outcomeOf(() => openSubmissionRecord(ports, inbox(), teamKey(), c.record["submissionId"] as string, c.record))).toEqual(expected(c)));
 });
