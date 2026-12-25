@@ -1011,3 +1011,18 @@ Rejected:
 - **Dropping the check from the overview:** an owner would be shown an outdated account's retired keys as its newest, and learn only at the approval.
 
 Consequence: a quiet check costs one listing of the team's member keys. No port, format, error or duty changes. What is lost is an early sign: a server hiding the newer keys of an account that isn't active, or that holds the current version, goes unnoticed until that account waits for access or is approved. It gains nothing meanwhile, since every approval still refuses retired keys (SP-12), and the keys the current version is sealed to are still checked against its roster (SP-23).
+
+## D-74: An open reads the account's own keys from the team's list
+
+Status: Accepted.
+
+Problem: opening a team fetched the account's published `member-keys` record by its identity, then the chain, then the team's whole `member-keys` list, which holds the same record. A split layout (D-29) did it twice, in the vault and in the page: 7 sequential requests, on every page load. A re-key did it too, and listed the account's records once more, for each team of a `secureAccount`.
+
+Decision: the vault and a receiver verify the chain first, then check the bundles against the records of the list that check read (§5.8, §3.8). A record not listed exactly once is asked for by its identity, the rule `warnings()` already follows. A re-key numbers its new keys from the same list.
+
+Rejected:
+- **Reading the chain and the list in parallel:** a re-key and its approval landing between the two would look like a missing record, a false `TRUST_FAILURE` that blocks the team.
+- **The page trusting the vault's reads:** the page verifies the chain itself (D-54).
+- **A new store query returning both:** a new port method and server duty.
+
+Consequence: 5 sequential requests for a split open instead of 7, and two fewer per team in `secureAccount`. The checks are the same, on a record the same server serves: a bundle is used only once it matches its published keys, its floor aside, which the account key or the transfer already authenticates. A server serving a garbled record by identity alone is no longer noticed, since that copy is no longer used. No format, port, error or duty changes.

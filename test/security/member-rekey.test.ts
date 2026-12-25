@@ -375,12 +375,21 @@ describe("SP-12: warnings() reports foreign keys from one shared read (D-43, D-5
     store.list = async (query) => (query.type === "member-keys" && query.teamId === "team-2" ? [other, ...(await list(query))] : list(query));
     expect(await vault.warnings()).toEqual([]);
     store.list = list;
-    // Listed once, the record is taken from the list: what `get` serves is checked by the operations that use it (review 087 B).
+    // Listed once, the record is taken from the list, here and by a re-key (D-74): what `get` serves is never read (review 087 B).
     const get = store.get.bind(store);
     store.get = async (key) => (key.type === "member-keys" ? { junk: true } : get(key));
     expect(await vault.warnings()).toEqual([]);
-    await expect(vault.rekey("team-2")).rejects.toSatisfy((e) => isConvoyError(e, "MALFORMED_RECORD"));
+    // Not listed, it is what `get` serves that is checked.
+    store.reset().hideInList(published("team-2"), { memberKeysVersion: 1 });
+    await expect(vault.rekey("team-2")).rejects.toSatisfy((e) => isConvoyError(e, "MALFORMED_RECORD") || isConvoyError(e, "TRUST_FAILURE"));
     store.get = get;
+    // Listed once with other keys, it is refused, and nothing is written.
+    store.reset();
+    store.list = async (query) => (query.type === "member-keys" && query.teamId === "team-2" ? [other] : list(query));
+    const commits = store.commits.length;
+    await expect(vault.rekey("team-2")).rejects.toSatisfy((e) => isConvoyError(e, "TRUST_FAILURE"));
+    expect(store.commits.length).toBe(commits);
+    store.list = list;
     store.reset().addToList({ type: "member-keys-wrap" }, { junk: true }).addToList(published("team-2"), { junk: true });
     expect(await vault.warnings()).toEqual([]);
     store.reset();
