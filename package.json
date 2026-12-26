@@ -81,7 +81,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@noble/curves": "2.4.0",
+    "@noble/curves": "2.5.2",
     "@scure/bip39": "2.4.0",
     "libsodium-wrappers-sumo": "0.8.4"
   },
