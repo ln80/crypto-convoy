@@ -1,7 +1,7 @@
 # Tamarin and Maude for check:formal on machines with no native build (Intel macOS): plan 027.
 # Each download is pinned by its SHA-256, recorded when it was first fetched (2026-10-30).
 # The base image is pinned by digest too (24.04, recorded 2026-11-29); bump it on purpose.
-FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl unzip libgmp10 libffi8 zlib1g graphviz \
