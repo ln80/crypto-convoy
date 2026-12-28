@@ -83,7 +83,7 @@
   "dependencies": {
     "@noble/curves": "2.5.2",
     "@scure/bip39": "2.5.0",
-    "libsodium-wrappers-sumo": "0.8.4"
+    "libsodium-wrappers-sumo": "0.9.0"
   },
   "overrides": {
     "@microsoft/api-extractor": {
